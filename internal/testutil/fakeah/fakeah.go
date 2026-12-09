@@ -84,6 +84,8 @@ type Fake struct {
 	// query (the small one works), for an id asked as the wrong kind, and for
 	// title aliases of ids that are no own recipe.
 	RecipeFailures bool
+	// MealPlanFailures makes one planner entry fail ("Subgraph errors redacted").
+	MealPlanFailures bool
 
 	ExchangeCalls atomic.Int64
 	RefreshCalls  atomic.Int64
@@ -109,6 +111,7 @@ type Fake struct {
 	ops            map[string]int
 	orderPuts      []map[string]int
 	reqLog         []string
+	favorites      []*favList
 	forbidRefreshs bool
 }
 
@@ -124,7 +127,8 @@ func New(t testing.TB) *Fake {
 			{ID: 100001, Title: "Testmerk Halfvolle melk", Price: 1.19, Quantity: 2},
 			{ID: 200002, Title: "Grand Testo Lasagne all'uovo", Price: 2.29, Quantity: 1},
 		},
-		notes: []Note{{Text: "brood", Quantity: 1}},
+		notes:     []Note{{Text: "brood", Quantity: 1}},
+		favorites: defaultFavorites(),
 	}
 	f.Server = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.Server.Close)
@@ -338,7 +342,10 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, fixture("search.json"))
 	case strings.HasPrefix(p, "/mobile-services/product/detail/v4/fir/"):
 		f.op("product")
-		if strings.HasSuffix(p, "/100001") {
+		id, _ := strconv.Atoi(p[strings.LastIndex(p, "/")+1:])
+		if card, known := productCard(id); known {
+			writeJSON(w, 200, card)
+		} else if strings.HasSuffix(p, "/100001") {
 			writeJSON(w, 200, fixture("product_detail.json"))
 		} else {
 			writeJSON(w, 404, map[string]string{"message": "not found"})
@@ -450,6 +457,21 @@ func (f *Fake) serveGraphQL(w http.ResponseWriter, r *http.Request) {
 	}
 	q := req.Query
 	switch {
+	case strings.Contains(q, "MCPMealPlan"):
+		f.op("meal_plan")
+		writeJSON(w, 200, f.mealPlan())
+	case strings.Contains(q, "MCPFavoriteLists("):
+		f.op("favorite_lists")
+		writeJSON(w, 200, f.favoriteLists(req.Variables, false))
+	case strings.Contains(q, "MCPFavoriteListItems("):
+		f.op("favorite_items")
+		writeJSON(w, 200, f.favoriteLists(req.Variables, true))
+	case strings.Contains(q, "MCPFavoriteListSet("):
+		f.op("favorite_set")
+		writeJSON(w, 200, f.favoriteSet(req.Variables))
+	case strings.Contains(q, "MCPFavoriteListDelete("):
+		f.op("favorite_delete")
+		writeJSON(w, 200, f.favoriteDelete(req.Variables))
 	case strings.Contains(q, "MCPSavedRecipes"):
 		f.op("recipes_saved")
 		writeJSON(w, 200, map[string]any{"data": map[string]any{"recipeCollectionCategories": savedRecipes(f.OwnRecipeType)}})

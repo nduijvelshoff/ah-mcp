@@ -158,6 +158,8 @@ func recipeProducts(q string, vars map[string]any) map[string]any {
 		}
 	} else if id == AllerhandeRecipeID {
 		list = []any{suggestion(0, "1 kg boerenkool", false, 200010, "AH Boerenkool", 2, false)}
+	} else if planned := plannerRecipeProducts(id); planned != nil {
+		list = planned
 	}
 	return map[string]any{"data": map[string]any{field: list}}
 }

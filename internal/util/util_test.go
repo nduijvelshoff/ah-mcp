@@ -356,3 +356,64 @@ func TestTimeOfDay(t *testing.T) {
 		}
 	}
 }
+
+func TestParseSize(t *testing.T) {
+	cases := []struct {
+		in     string
+		amount float64
+		base   string
+		ok     bool
+	}{
+		{"1 l", 1000, UnitML, true},
+		{"1,5 liter", 1500, UnitML, true},
+		{"2L", 2000, UnitML, true},
+		{"500 g", 500, UnitGram, true},
+		{"ca. 400 g", 400, UnitGram, true},
+		{"1 kg", 1000, UnitGram, true},
+		{"2 x 1 l", 2000, UnitML, true},
+		{"4 x 125 g", 500, UnitGram, true},
+		{"6 stuks", 6, UnitPiece, true},
+		{"per stuk", 1, UnitPiece, true},
+		{"1 st", 1, UnitPiece, true},
+		{"330 ml", 330, UnitML, true},
+		{"1 bos", 0, "", false},
+		{"", 0, "", false},
+		{"groot", 0, "", false},
+		{"0 g", 0, "", false},
+	}
+	for _, c := range cases {
+		a, b, ok := ParseSize(c.in)
+		if ok != c.ok || b != c.base || a != c.amount {
+			t.Errorf("ParseSize(%q) = %v %q %v, want %v %q %v", c.in, a, b, ok, c.amount, c.base, c.ok)
+		}
+	}
+}
+
+func TestUnitFactor(t *testing.T) {
+	for in, want := range map[string]struct {
+		base   string
+		factor float64
+	}{"ml": {UnitML, 1}, "L": {UnitML, 1000}, "el": {UnitML, 15}, "tl.": {UnitML, 5}, "gram": {UnitGram, 1}, "kg": {UnitGram, 1000}, "stuks": {UnitPiece, 1}} {
+		b, f, ok := UnitFactor(in)
+		if !ok || b != want.base || f != want.factor {
+			t.Errorf("UnitFactor(%q) = %q %v %v", in, b, f, ok)
+		}
+	}
+	for _, in := range []string{"blik", "snufje", "bosje", ""} {
+		if _, _, ok := UnitFactor(in); ok {
+			t.Errorf("UnitFactor(%q) ok, want unknown", in)
+		}
+	}
+}
+
+func TestFormatMeasure(t *testing.T) {
+	for _, c := range []struct {
+		amount float64
+		base   string
+		want   string
+	}{{600, UnitML, "600 ml"}, {1500, UnitML, "1,5 l"}, {6000, UnitML, "6 l"}, {750, UnitGram, "750 g"}, {2000, UnitGram, "2 kg"}, {1, UnitPiece, "1 stuk"}, {3, UnitPiece, "3 stuks"}} {
+		if got := FormatMeasure(c.amount, c.base); got != c.want {
+			t.Errorf("FormatMeasure(%v, %q) = %q, want %q", c.amount, c.base, got, c.want)
+		}
+	}
+}

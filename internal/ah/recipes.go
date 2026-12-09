@@ -78,6 +78,10 @@ type Recipe struct {
 type RecipeProduct struct {
 	Ingredient string `json:"ingredient"`
 	Optional   bool   `json:"optional,omitempty"`
+	// Amount and Unit are the ingredient's quantity as AH parsed it
+	// ("200", "ml"); 0 and "" when it has none ("peper en zout").
+	Amount float64 `json:"amount,omitempty"`
+	Unit   string  `json:"unit,omitempty"`
 	// Product is nil when AH suggests none for this ingredient.
 	Product *RecipeProductChoice `json:"product,omitempty"`
 }
@@ -554,6 +558,9 @@ func RecipeProducts(ctx context.Context, c GraphQLDoer, kind RecipeKind, id, ser
 		rp := RecipeProduct{Optional: s.Optional}
 		if in := s.Ingredient; in != nil {
 			rp.Ingredient = strings.TrimSpace(util.Or(util.Or(strings.TrimSpace(in.CompleteText), strings.TrimSpace(in.RawIngredientText)), in.Name))
+			if in.QuantityFloat > 0 {
+				rp.Amount, rp.Unit = in.QuantityFloat, strings.TrimSpace(in.QuantityUnit)
+			}
 		}
 		if ps := s.ProductSuggestion; ps != nil && ps.Product != nil && ps.Product.ID != 0 {
 			p := ps.Product

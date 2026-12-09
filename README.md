@@ -13,7 +13,11 @@ account behind a static token. Agents can then:
 - **place the active order, paid at delivery**, and **change an order that is
   already placed** (this fork, see below);
 - read saved, own and Allerhande recipes and get a product per ingredient
-  (this fork).
+  (this fork);
+- read the week planner and the favourite lists, set how many of each product
+  a favourite list holds, and work out the groceries for the planned days:
+  recipe ingredients added up and rounded to whole packages, on top of the
+  favourite lists (this fork).
 
 > **This is a modified fork** of
 > [fedorov-xyz/ah-mcp](https://github.com/fedorov-xyz/ah-mcp), made for the
@@ -33,6 +37,9 @@ account behind a static token. Agents can then:
 >   form AH sends;
 > - recipes, read only: `ah_saved_recipes`, `ah_search_recipes`,
 >   `ah_get_recipe` and `ah_recipe_products` ([Tool catalogue](#tool-catalogue));
+> - [Week planner and favourite lists](#week-planner-and-favourite-lists):
+>   `ah_meal_plan` (read only), `ah_favorite_lists`,
+>   `ah_set_favorite_list_items` and `ah_plan_groceries`;
 > - `openWorldHint` is false except where a tool can return text from
 >   outside AH ([Tool catalogue](#tool-catalogue));
 > - `docker-compose.yml` builds from the checkout, and `ah_server_info` reports
@@ -64,6 +71,7 @@ mode keeps two files: the AH sign-in and the bearer token).
 - [Allowlist](#allowlist)
 - [Key rotation / log everyone out](#key-rotation--log-everyone-out)
 - [Domain model: basket vs active order](#domain-model-basket-vs-active-order)
+- [Week planner and favourite lists](#week-planner-and-favourite-lists)
 - [Tool catalogue](#tool-catalogue)
 - [Security model](#security-model)
 - [Known gaps](#known-gaps)
@@ -74,7 +82,7 @@ mode keeps two files: the AH sign-in and the bearer token).
 
 ## What it is / is not
 
-**It is** an MCP server with 33 tools and an in-house OAuth 2.1 authorization
+**It is** an MCP server with 37 tools and an in-house OAuth 2.1 authorization
 server (with an Albert Heijn login proxy), or in account mode one shared AH
 account, and nothing else: one binary, one port.
 
@@ -95,10 +103,12 @@ Out of scope, by design:
 - any payment other than at delivery: no iDEAL, cards, direct debit or gift
   cards, and no buying of purchase-stamp booklets (koopzegelboekjes);
 - reading or changing the delivery address;
-- creating, changing, deleting or rating recipes, and the week planner;
+- creating, changing, deleting or rating recipes, and planning in the week
+  planner (AH refuses it through the API; the planner is read only);
 - activating personal bonus (Bonus Box) offers — they are listed read-only;
 - product comparison or web reviews (agents do that themselves);
-- favourite lists, checking/unchecking list items;
+- creating, renaming, sharing or deleting favourite lists (their items and
+  quantities can be set), checking/unchecking list items;
 - SSE or stdio transports, static bearer tokens or shared secrets (except
   [account mode](#account-mode-one-account-behind-a-relay), this fork);
 - Belgium (`AH_SITE=nl` only).
@@ -416,6 +426,41 @@ happens, and two tools follow the app's *Wijzigen* flow:
 Which version AH delivers when a reopened order is not confirmed again is not
 known; the tools therefore always lead to a confirm or a revert.
 
+## Week planner and favourite lists
+
+*This fork.* The planner of the AH app (*Koken → Mijn maaltijdplanner*) and the
+favourite lists (*Zelfgemaakte lijstjes*, such as "Basis producten") feed one
+tool, `ah_plan_groceries`, that works out the shopping for a period without
+adding anything:
+
+- **Recipes add up.** For each planned recipe it takes AH's product per
+  ingredient (as `ah_recipe_products` does) and adds the amounts up per
+  article: products whose titles are the same apart from the size, sold by the
+  same measure ("AH Halfvolle melk" 1 l and 2 l). The total is rounded up to
+  whole packages of the product the recipes use: three recipes with 200 ml
+  milk need 600 ml, one pack of 1 l. Ingredients without an amount ("peper",
+  "olie om in te bakken") need one package however often they occur; products
+  without a readable size get what AH suggests per recipe.
+- **Standing products.** The favourite lists named in `favorite_lists` are
+  bought with the quantity AH keeps per product (the app does not show it; set
+  it with `ah_set_favorite_list_items`, e.g. 3 packs of 2 l milk). Products
+  planned on a day count once per day.
+- **They cover the recipes.** What standing products of the same article give
+  counts first: 3 × 2 l covers the recipes' 600 ml, so no 1 l pack is added
+  (`covered` says so). `standing_covers_recipes=false` buys the recipes'
+  packages on top.
+- **Nothing twice.** What is already on the shopping list, or in the active
+  order, is subtracted per product and counts as covering, so planning again
+  after adding adds nothing.
+
+The result has `add_items` for `ah_add_to_shopping_list`, `lines` with the
+reasons per product, `unmatched` ingredients (no AH product: search them),
+`skipped_optional`, `unavailable` and the planner's notes. The assistant shows
+it and lets the user drop what they still have before adding.
+
+The planner itself is read only: AH refuses planning through its API (seen by
+olekpuchka/albert-heijn-mcp), so recipes are planned in the app.
+
 ## Tool catalogue
 
 All tools are prefixed `ah_`, carry MCP annotations (`readOnlyHint`,
@@ -429,8 +474,8 @@ with a "what to do next" hint. Authentication problems never reach tools; they
 are HTTP 401/403.
 
 `openWorldHint` is false for tools that only touch the account and AH's own
-catalogue. It is true ("outside text" below) for the three recipe tools that
-can return an own recipe, because an own recipe may be imported from any
+catalogue. It is true ("outside text" below) for the tools that can return
+an own recipe (three recipe tools, `ah_meal_plan`, `ah_plan_groceries`), because an own recipe may be imported from any
 website. A client that holds back changes after outside text (De Assistent
 does) then asks before changing anything; adding stays possible where it allows
 free additions.
@@ -446,6 +491,7 @@ free additions.
 | `ah_saved_recipes` | read, outside text | Recipes saved in the app (the heart) per category, own recipes ("Eigen recept") included: `kind` (`own`/`allerhande`), `id`, title, servings, minutes; `query?` filters titles. |
 | `ah_search_recipes` | read | Allerhande search: `query`, `limit`. |
 | `ah_get_recipe` | read, outside text | One recipe (`id`, `kind`): servings, minutes, ingredients as text, steps, source site of an own recipe. |
+| `ah_meal_plan` | read, outside text | The week planner (*Mijn maaltijdplanner*) per day, `from?`/`to?` (default a week from today, at most 14 days), `include_empty_days?`: recipes (`recipe_kind`, `recipe_id`), products and notes; `incomplete` when AH failed on entries. Read only. |
 | `ah_recipe_products` | read, outside text | AH's product per ingredient (`id`, `kind`, `servings?` for Allerhande), like *Voeg producten toe*; `add_items` ready for `ah_add_to_shopping_list`; without suggestions from AH, the ingredients as text. Adds nothing. |
 | `ah_bonus_offers` | read | `period=current\|next`, `keyword?`, `limit`; base/bonus price, discount %, computed tiers, period dates, `conditions` (e.g. exclusions), `store_only`, `stapel_bonus`. |
 | `ah_bonus_group` | read | Products of a group deal: `segment_id`, `period?`. |
@@ -456,6 +502,9 @@ free additions.
 | `ah_add_to_shopping_list` | write | `items: [{product_id, quantity}]` and/or `notes: [{text, quantity}]`; with an active order the products go into the order (`confirm` needed for a placed one). |
 | `ah_remove_from_shopping_list` | destructive | `refs[]`, `product_ids[]` and/or `notes[]`; verified by re-reading the list. |
 | `ah_clear_shopping_list` | destructive | Removes everything; needs `confirm="yes"` (preview otherwise). |
+| `ah_favorite_lists` | read | The favourite lists (*Zelfgemaakte lijstjes*), or with `list` (name or id) its products with title, unit size and quantity. |
+| `ah_set_favorite_list_items` | destructive | `list`, `items: [{product_id, quantity}]`: adds products or sets their quantity; quantity 0 removes and needs `confirm="yes"` (preview otherwise); re-reads the list (`not_applied`). |
+| `ah_plan_groceries` | read, outside text | Groceries for `from?`/`to?` from the planner and `favorite_lists?`: `add_items` for `ah_add_to_shopping_list`, `lines` with reasons, `covered`, `unmatched`, `skipped_optional`, `unavailable`. Options `servings?`, `include_optional?`, `standing_covers_recipes?` (default true). Adds nothing. |
 | `ah_get_cart` | read | Items, totals (subtotal, discount, total), `mode`, `has_active_order`, `order_id?`, `delivery_slot?`. |
 | `ah_update_cart_item` | destructive | `product_id`, `quantity` (0 removes), `confirm` (required for a placed order); returns `near_duplicates`. |
 | `ah_clear_cart` | destructive | Needs `confirm="yes"`; in `shopping_list` mode identical to `ah_clear_shopping_list`. |
@@ -547,6 +596,12 @@ in `active_order` mode, and placing it again paid at delivery
   the other kind when one fails, and return the ingredients as text when AH
   suggests no products. The log names the failing GraphQL paths and the list
   item types AH uses; which type marks an own recipe is still unknown.
+- **Week planner** (`internal/ah/planner.go`): the query shape comes from
+  olekpuchka/albert-heijn-mcp@f6f0486 and is run on real accounts by
+  helmerzNL/MealieShopper; not yet run by this server.
+- **Favourite lists** (`internal/ah/favorites.go`): `favoriteListV2` and the
+  add/delete mutations come from appie-go; whether AH keeps a quantity set on
+  a list item (the app does not show it) is not yet seen on a real list.
 - **Draft orders** (`internal/ah/basket.go` heuristic): active-order detection
   and the cart tools were seen working on a reopened order, not yet on a
   draft order (slot chosen in the app, never placed).
