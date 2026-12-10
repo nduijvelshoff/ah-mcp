@@ -64,9 +64,15 @@ func TestSaveOwnRecipe(t *testing.T) {
 		t.Fatalf("preview = %v", p)
 	}
 	again["confirm"] = "yes"
+	again["category"] = "Toetjes"
 	v = h.ok("ah_save_own_recipe", again)
 	if r := v["recipe"].(map[string]any); r["title"] != "Miniquiches met ham" || int(r["id"].(float64)) != id {
 		t.Fatalf("replaced = %v", v)
+	}
+
+	// Already in Toetjes: not assigned twice (AH would list it twice).
+	if n := h.fake.Ops("recipe_assign"); n != 1 {
+		t.Fatalf("assigned %d times", n)
 	}
 
 	// The default category needs no assignment; it is planned as own.

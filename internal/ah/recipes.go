@@ -182,6 +182,9 @@ func SavedRecipes(ctx context.Context, c GraphQLDoer) ([]RecipeCategory, []strin
 				seenType[it.Type] = true
 				types = append(types, it.Type)
 			}
+			if listed[it.ID] {
+				continue // AH can list a recipe twice in one category
+			}
 			listed[it.ID] = true
 			if isOwnRecipeType(it.Type) {
 				rc.Recipes = append(rc.Recipes, RecipeRef{Kind: RecipeOwn, ID: it.ID})

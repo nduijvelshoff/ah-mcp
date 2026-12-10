@@ -54,6 +54,17 @@ func findCategory(cats []ah.RecipeCategory, want string) (ah.RecipeCategory, boo
 	return ah.RecipeCategory{}, false
 }
 
+// inCategory: AH adds a recipe to a category again when it is already
+// there (seen on 2026-12-10), so it is only assigned when missing.
+func inCategory(c ah.RecipeCategory, id int) bool {
+	for _, r := range c.Recipes {
+		if r.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
 func (d *Deps) saveOwnRecipeTool() server.ServerTool {
 	tool := mcp.NewTool("ah_save_own_recipe",
 		mcp.WithDescription("Save an own recipe (\"Eigen recept\") in the user's AH recipes, e.g. one typed over from a cookbook photo: title, "+
@@ -171,7 +182,7 @@ func (d *Deps) saveOwnRecipeTool() server.ServerTool {
 			return d.upstream(c, "save own recipe", err), nil
 		}
 		v := map[string]any{"note": ownRecipeNote}
-		if cat != nil && !cat.IsDefault {
+		if cat != nil && !cat.IsDefault && !inCategory(*cat, id) {
 			if err := ah.AssignRecipeToCategories(ctx, c.c, id, []int{cat.ID}); err != nil {
 				d.logAH(c, "assign recipe", err)
 				v["warning"] = fmt.Sprintf("saved, but AH did not put it in %q; the user can do that in the app", cat.Name)
