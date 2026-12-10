@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fedorov-xyz/ah-mcp/internal/ah"
 	"github.com/fedorov-xyz/ah-mcp/internal/util"
 )
 
@@ -28,7 +29,7 @@ const (
 	DefaultSite       = "nl"
 	// DefaultStandingShare is the share of the standing products of an
 	// article that planned recipes may take in ah_plan_groceries.
-	DefaultStandingShare = 1.0 / 6
+	DefaultStandingShare = ah.DefaultStandingShare
 )
 
 // Config is the validated runtime configuration.

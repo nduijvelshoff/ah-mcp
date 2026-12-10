@@ -111,6 +111,10 @@ type GroceryPlan struct {
 // that planned recipes may take by default: 1 l of 3 × 2 l milk.
 const DefaultStandingShare = 1.0 / 6
 
+// measureTolerance (in ml, g or pieces) absorbs rounding, so 166,67 g
+// against 1/6 of 1 kg counts as within the share.
+const measureTolerance = 0.01
+
 // GroceryOptions tune PlanGroceries.
 type GroceryOptions struct {
 	// StandingShare (0..1) is the share of the standing products
@@ -200,9 +204,13 @@ func (a *article) coveredBy(p GroceryProduct) bool {
 // PlanGroceries works out what to have on the shopping list.
 func PlanGroceries(standing []GroceryWant, needs []GroceryNeed, onList []GroceryWant, opt GroceryOptions) GroceryPlan {
 	products := map[int]GroceryProduct{}
+	// order holds every product that may be wanted, so each gets a line;
+	// products only on the shopping list join it when a recipe needs them.
 	var order []int
+	inOrder := map[int]bool{}
 	see := func(p GroceryProduct) {
-		if _, known := products[p.ID]; !known {
+		if !inOrder[p.ID] {
+			inOrder[p.ID] = true
 			order = append(order, p.ID)
 			products[p.ID] = p
 		}
@@ -222,15 +230,17 @@ func PlanGroceries(standing []GroceryWant, needs []GroceryNeed, onList []Grocery
 		reasons[s.Product.ID] = append(reasons[s.Product.ID], fmt.Sprintf("%s: %d", s.Source, s.Quantity))
 	}
 	listQty := map[int]int{}
-	var listOnly []int
+	var listIDs []int
 	for _, l := range onList {
 		if l.Product.ID == 0 {
 			continue
 		}
+		if _, counted := listQty[l.Product.ID]; !counted {
+			listIDs = append(listIDs, l.Product.ID)
+		}
 		listQty[l.Product.ID] += l.Quantity
 		if _, known := products[l.Product.ID]; !known {
 			products[l.Product.ID] = l.Product // known for its size, not wanted
-			listOnly = append(listOnly, l.Product.ID)
 		}
 	}
 
@@ -293,7 +303,12 @@ func PlanGroceries(standing []GroceryWant, needs []GroceryNeed, onList []Grocery
 	if math.IsNaN(opt.StandingShare) {
 		share = 0
 	}
-	known := append(append([]int{}, order...), listOnly...)
+	known := append([]int{}, order...)
+	for _, id := range listIDs {
+		if !inOrder[id] {
+			known = append(known, id)
+		}
+	}
 	merged := []GroceryMerge{}
 	for _, key := range articleOrder {
 		a := articles[key]
@@ -327,9 +342,11 @@ func PlanGroceries(standing []GroceryWant, needs []GroceryNeed, onList []Grocery
 		}
 		size, _ := sizeOf(products[pick])
 		extra := 0
-		if need > supply+1e-9 {
-			extra = int(math.Ceil((need-supply)/size.amount - 1e-9))
-			wanted[pick] += extra
+		if need > supply+measureTolerance {
+			extra = int(math.Ceil((need-supply-measureTolerance)/size.amount - 1e-9))
+			// The list's packs of pick beyond the standing ones are already
+			// part of supply: the extra comes on top of what the list holds.
+			wanted[pick] = max(wanted[pick], listQty[pick]) + extra
 			why := fmt.Sprintf("recipes need %s (%s)", util.FormatMeasure(need, a.base), strings.Join(a.parts, "; "))
 			if fromStanding+fromList > 0 {
 				why += fmt.Sprintf("; %s of it from standing products or the list", util.FormatMeasure(fromStanding+fromList, a.base))
@@ -386,11 +403,11 @@ func mergeSummary(m GroceryMerge, onList float64) string {
 		switch {
 		case m.Share <= 0:
 			parts = append(parts, "recipes take none of "+stock)
-		case m.Share >= 1 && m.FromStanding >= m.Need-1e-9:
+		case m.Share >= 1 && m.FromStanding >= m.Need-measureTolerance:
 			parts = append(parts, "comes out of "+stock)
 		case m.Share >= 1:
 			parts = append(parts, fmt.Sprintf("is more than %s; %s comes out of it", stock, f(m.FromStanding)))
-		case m.FromStanding >= m.Need-1e-9:
+		case m.FromStanding >= m.Need-measureTolerance:
 			parts = append(parts, "comes out of "+stock+", within "+share)
 		default:
 			parts = append(parts, fmt.Sprintf("is more than %s of %s; %s comes out of it", share, stock, f(m.FromStanding)))

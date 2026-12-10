@@ -264,3 +264,74 @@ func TestPlanGroceriesMergedOnlyWhenSomethingMerges(t *testing.T) {
 		t.Fatalf("merged = %#v", p.Merged)
 	}
 }
+
+// addOf is how many of a product the plan adds (0 without a line).
+func addOf(p GroceryPlan, id int) int {
+	if l := lineOf(p, id); l != nil {
+		return l.Quantity
+	}
+	return 0
+}
+
+// Review of e68a71d: the extra packs land on the list in full, also when the
+// list already holds the product, and planning again adds nothing.
+func TestPlanGroceriesReplanAfterAdding(t *testing.T) {
+	st := []GroceryWant{{Product: milk2, Quantity: 3, Source: "Basis producten"}}
+	opt := GroceryOptions{StandingShare: DefaultStandingShare}
+	one := []GroceryNeed{milkNeed("A", 1500)}
+	grown := []GroceryNeed{milkNeed("A", 1500), milkNeed("B", 1000)}
+	afterFirst := []GroceryWant{{Product: milk2, Quantity: 3}, {Product: milk1, Quantity: 1}}
+	self := []GroceryNeed{{Recipe: "C", Ingredient: "melk", Amount: 2500, Unit: "ml", Product: milk2, Quantity: 1}}
+	selfGrown := append(append([]GroceryNeed{}, self...), GroceryNeed{Recipe: "D", Ingredient: "melk", Amount: 2000, Unit: "ml", Product: milk2, Quantity: 1})
+	for _, c := range []struct {
+		name     string
+		standing []GroceryWant
+		needs    []GroceryNeed
+		list     []GroceryWant
+		id, add  int
+	}{
+		{"first run", st, one, nil, milk1.ID, 1},
+		{"again, same recipes", st, one, afterFirst, milk1.ID, 0},
+		{"again, recipes grew", st, grown, afterFirst, milk1.ID, 1},
+		{"no standing, 1 l on the list, 2,5 l needed", nil, []GroceryNeed{milkNeed("A", 2500)}, []GroceryWant{{Product: milk1, Quantity: 1}}, milk1.ID, 2},
+		{"standing product needed, first run", st, self, nil, milk2.ID, 4},
+		{"standing product, 4 on the list, recipes grew", st, selfGrown, []GroceryWant{{Product: milk2, Quantity: 4}}, milk2.ID, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p := PlanGroceries(c.standing, c.needs, c.list, opt)
+			if got := addOf(p, c.id); got != c.add {
+				t.Fatalf("adds %d of %d, want %d\n%+v", got, c.id, c.add, p)
+			}
+			extra := 0
+			for _, m := range p.Merged {
+				extra += m.ExtraPacks
+			}
+			// What merged reports as extra is what the lines add for it.
+			if c.id == milk1.ID && extra != c.add {
+				t.Fatalf("merged extra %d, lines add %d\n%+v", extra, c.add, p)
+			}
+			// Add it and plan again: nothing more.
+			list := append([]GroceryWant{}, c.list...)
+			for _, l := range p.Lines {
+				list = append(list, GroceryWant{Product: GroceryProduct{ID: l.ProductID, Title: l.Title, UnitSize: l.UnitSize}, Quantity: l.Quantity})
+			}
+			again := PlanGroceries(c.standing, c.needs, list, opt)
+			for _, l := range again.Lines {
+				if l.Quantity != 0 {
+					t.Fatalf("second run adds %+v", again)
+				}
+			}
+		})
+	}
+}
+
+// 166,67 g against 1/6 of 1 kg is within the share: no pack bought.
+func TestPlanGroceriesShareTolerance(t *testing.T) {
+	bloem := GroceryProduct{ID: 9, Title: "AH Bloem", UnitSize: "1 kg", Orderable: true}
+	p := PlanGroceries([]GroceryWant{{Product: bloem, Quantity: 1, Source: "Basis producten"}},
+		[]GroceryNeed{{Recipe: "E", Ingredient: "bloem", Amount: 166.67, Unit: "g", Product: bloem, Quantity: 1}}, nil,
+		GroceryOptions{StandingShare: DefaultStandingShare})
+	if l := lineOf(p, bloem.ID); l == nil || l.Wanted != 1 || p.Merged[0].ExtraPacks != 0 || !strings.Contains(p.Merged[0].Summary, "within the 1/6 share") {
+		t.Fatalf("plan = %+v", p)
+	}
+}
