@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
@@ -139,13 +140,54 @@ func (d *Deps) setOwnRecipePhotoTool() server.ServerTool {
 		}
 		v := map[string]any{"recipe_id": recipe.ID,
 			"uploaded": map[string]any{"width": size.X, "height": size.Y, "cropped": box != nil}}
-		after, err := ah.OwnRecipeImages(ctx, c.c, a.RecipeID)
-		if err != nil {
+		after, changed, err := d.readBackImages(ctx, c, a.RecipeID, images)
+		switch {
+		case err != nil:
 			d.logAH(c, "get recipe images", err)
 			v["warning"] = "uploaded, but the recipe's images could not be read back"
-		} else {
+		case !changed:
+			v["images"], v["image_count"] = after, len(after)
+			v["pending"] = true
+			v["note"] = "AH accepted the photo but does not list it yet; it usually shows in the app within a minute. Do not upload it again."
+		default:
 			v["images"], v["image_count"] = after, len(after)
 		}
 		return ok(fmt.Sprintf("Set the photo of own recipe %d.", recipe.ID), v), nil
 	}}
+}
+
+// defaultPhotoReadBack: AH lists an uploaded photo after a few seconds, not at once.
+var defaultPhotoReadBack = []time.Duration{2 * time.Second, 3 * time.Second, 5 * time.Second}
+
+// readBackImages reads the recipe's images until they differ from those
+// before the upload, at most len(waits) times. changed is false when AH still
+// lists the old images after the last read.
+func (d *Deps) readBackImages(ctx context.Context, c *call, id int, before []ah.RecipeImage) ([]ah.RecipeImage, bool, error) {
+	waits := d.PhotoReadBack
+	if waits == nil {
+		waits = defaultPhotoReadBack
+	}
+	old := make(map[string]bool, len(before))
+	for _, im := range before {
+		old[im.URL] = true
+	}
+	var after []ah.RecipeImage
+	for _, w := range waits {
+		select {
+		case <-ctx.Done():
+			return after, false, ctx.Err()
+		case <-time.After(w):
+		}
+		imgs, err := ah.OwnRecipeImages(ctx, c.c, id)
+		if err != nil {
+			return after, false, err
+		}
+		after = imgs
+		for _, im := range imgs {
+			if !old[im.URL] {
+				return imgs, true, nil
+			}
+		}
+	}
+	return after, false, nil
 }

@@ -272,6 +272,14 @@ func (f *Fake) SetRecipePhoto(id int) {
 	f.addImageLocked(id, 1200)
 }
 
+// SetImageLag makes uploads not show in the recipe's images, as AH does
+// for a few seconds after an upload.
+func (f *Fake) SetImageLag(lag bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.imageLag = lag
+}
+
 // RecipePhotos returns the photos uploaded through the API for a recipe.
 func (f *Fake) RecipePhotos(id int) []RecipePhoto {
 	f.mu.Lock()
@@ -367,7 +375,9 @@ func (f *Fake) serveRecipeUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	b := img.Bounds()
 	f.uploads[id] = append(f.uploads[id], RecipePhoto{Width: b.Dx(), Height: b.Dy()})
-	f.addImageLocked(id, b.Dx())
+	if !f.imageLag {
+		f.addImageLocked(id, b.Dx())
+	}
 	f.mu.Unlock()
 	w.WriteHeader(http.StatusOK)
 }

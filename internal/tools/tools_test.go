@@ -42,6 +42,8 @@ func newHarness(t *testing.T) *harness {
 		Version: "test",
 		Started: time.Now().Add(-time.Minute),
 		Logger:  slog.New(slog.DiscardHandler),
+		// No waits before reading an uploaded photo back.
+		PhotoReadBack: []time.Duration{0, 0},
 	}
 	return &harness{t: t, fake: fake, d: d, ctx: sessionCtx(fakeah.MemberID, access)}
 }

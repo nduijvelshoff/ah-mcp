@@ -72,6 +72,20 @@ func TestSetOwnRecipePhotoCropped(t *testing.T) {
 	}
 }
 
+func TestSetOwnRecipePhotoNotListedYet(t *testing.T) {
+	h := newHarness(t)
+	saved := h.ok("ah_save_own_recipe", quiche())
+	id := int(saved["recipe"].(map[string]any)["id"].(float64))
+	h.fake.SetImageLag(true)
+	v := h.ok("ah_set_own_recipe_photo", map[string]any{"recipe_id": id, "photo": pngBase64(t, 20, 20)})
+	if v["pending"] != true || v["image_count"] != 0.0 || v["note"] == nil || v["warning"] != nil {
+		t.Fatalf("result = %v", v)
+	}
+	if n := len(h.fake.RecipePhotos(id)); n != 1 {
+		t.Fatalf("uploads = %d", n)
+	}
+}
+
 func TestSetOwnRecipePhotoReplaceNeedsConfirm(t *testing.T) {
 	h := newHarness(t)
 	h.fake.SetRecipePhoto(fakeah.OwnRecipeID)
