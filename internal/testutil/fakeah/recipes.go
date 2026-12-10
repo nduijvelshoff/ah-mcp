@@ -16,11 +16,14 @@ const (
 	AllerhandeRecipeID = 9001
 )
 
-func savedRecipes(ownType string) []any {
+func (f *Fake) savedRecipes() []any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	ownType := f.OwnRecipeType
 	if ownType == "" {
 		ownType = "O" // as AH did on 2026-12-10; "A" is Allerhande
 	}
-	return []any{
+	cats := []any{
 		map[string]any{"id": 1, "name": "Favorieten", "isDefault": true,
 			"list": []any{
 				map[string]any{"id": OwnRecipeID, "type": ownType},
@@ -34,11 +37,23 @@ func savedRecipes(ownType string) []any {
 		},
 		map[string]any{"id": 2, "name": "Toetjes", "isDefault": false, "list": []any{}, "recipes": []any{}},
 	}
+	// Like AH: a saved own recipe lands in the default category as "O";
+	// one assigned through the API is listed there as "A".
+	def := cats[0].(map[string]any)
+	for id := range f.savedOwn {
+		def["list"] = append(def["list"].([]any), map[string]any{"id": id, "type": "O"})
+	}
+	for _, c := range cats {
+		cm := c.(map[string]any)
+		cm["list"] = append(cm["list"].([]any), f.assigned[idOf(cm["id"])]...)
+	}
+	return cats
 }
 
 var titleAlias = regexp.MustCompile(`(m\d+): recipeMemberRecipe\(id: (\d+)\)`)
 
-func memberRecipeTitles(q string, failures bool) map[string]any {
+func (f *Fake) memberRecipeTitles(q string) map[string]any {
+	failures := f.RecipeFailures
 	data := map[string]any{}
 	var errs []any
 	for _, m := range titleAlias.FindAllStringSubmatch(q, -1) {
@@ -46,6 +61,10 @@ func memberRecipeTitles(q string, failures bool) map[string]any {
 		if id == OwnRecipeID {
 			data[m[1]] = map[string]any{"id": id, "title": "Rode kool-ovenschotel",
 				"servings": map[string]any{"number": 4}, "time": map[string]any{"cook": 15, "oven": 25, "wait": 0}}
+			continue
+		}
+		if r := f.ownSaved(id); r != nil {
+			data[m[1]] = map[string]any{"id": id, "title": r["title"], "servings": map[string]any{"number": r["servingsNumber"]}}
 			continue
 		}
 		data[m[1]] = nil
@@ -86,7 +105,21 @@ func idOf(v any) int {
 	return 0
 }
 
-func memberRecipe(id any, small bool) any {
+func (f *Fake) memberRecipe(id any, small bool) any {
+	if r := f.ownSaved(idOf(id)); r != nil {
+		ings := []any{}
+		for _, i := range r["ingredients"].([]any) {
+			ings = append(ings, map[string]any{"text": i})
+		}
+		out := map[string]any{"id": idOf(id), "title": r["title"], "ingredients": ings, "servings": map[string]any{"number": r["servingsNumber"]}}
+		if !small {
+			out["description"] = r["description"]
+			out["preparation"] = map[string]any{"steps": r["preparationSteps"], "summary": nil}
+			out["time"] = map[string]any{"cook": r["cookTime"], "oven": 0, "wait": 0}
+			out["author"] = map[string]any{"origin": map[string]any{"type": "MEMBER_CREATED"}}
+		}
+		return out
+	}
 	if idOf(id) != OwnRecipeID {
 		return nil
 	}
@@ -165,4 +198,59 @@ func recipeProducts(q string, vars map[string]any) map[string]any {
 		list = planned
 	}
 	return map[string]any{"data": map[string]any{field: list}}
+}
+
+// SavedOwnRecipeID is the first id the fake gives a saved own recipe.
+const SavedOwnRecipeID = 10500000
+
+func (f *Fake) ownSaved(id int) map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.savedOwn[id]
+}
+
+// OwnRecipe returns an own recipe saved through the API, as it was sent.
+func (f *Fake) OwnRecipe(id int) map[string]any { return f.ownSaved(id) }
+
+// saveOwnRecipe mimics recipeSaveMemberRecipe: a new id, or the given id
+// replaced; FAILED carries the member id like AH.
+func (f *Fake) saveOwnRecipe(vars map[string]any) map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r, _ := vars["recipe"].(map[string]any)
+	fail := map[string]any{"data": map[string]any{"recipeSaveMemberRecipe": map[string]any{
+		"status": "FAILED", "errorMessage": "save failed for memberId: 12345678", "result": nil}}}
+	if f.RecipeSaveRefuses || r == nil || r["title"] == nil || r["description"] == nil {
+		return fail
+	}
+	if f.savedOwn == nil {
+		f.savedOwn = map[int]map[string]any{}
+	}
+	id := idOf(r["id"])
+	if id == 0 {
+		id = SavedOwnRecipeID + len(f.savedOwn)
+	} else if f.savedOwn[id] == nil {
+		return fail
+	}
+	if r["ingredients"] == nil {
+		r["ingredients"] = []any{}
+	}
+	f.savedOwn[id] = r
+	return map[string]any{"data": map[string]any{"recipeSaveMemberRecipe": map[string]any{
+		"status": "SUCCESS", "errorMessage": nil, "result": map[string]any{"id": id}}}}
+}
+
+// assignRecipe mimics recipeCollectionAssignRecipeToCategories: the recipe
+// is listed in each category as "A", whatever its kind.
+func (f *Fake) assignRecipe(vars map[string]any) map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.assigned == nil {
+		f.assigned = map[int][]any{}
+	}
+	ids, _ := vars["categoryIds"].([]any)
+	for _, c := range ids {
+		f.assigned[idOf(c)] = append(f.assigned[idOf(c)], map[string]any{"id": idOf(vars["recipeId"]), "type": "A"})
+	}
+	return map[string]any{"data": map[string]any{"recipeCollectionAssignRecipeToCategories": map[string]any{"status": "SUCCESS"}}}
 }

@@ -36,8 +36,9 @@ account behind a static token. Agents can then:
 >   ([Security model](#security-model));
 > - the login proxy rewrites AH's `appie://` redirect in every header and body
 >   form AH sends;
-> - recipes, read only: `ah_saved_recipes`, `ah_search_recipes`,
->   `ah_get_recipe` and `ah_recipe_products` ([Tool catalogue](#tool-catalogue));
+> - recipes: `ah_saved_recipes`, `ah_search_recipes`, `ah_get_recipe` and
+>   `ah_recipe_products`, and saving own recipes with `ah_save_own_recipe`
+>   ([Tool catalogue](#tool-catalogue));
 > - [Week planner and favourite lists](#week-planner-and-favourite-lists):
 >   `ah_meal_plan`, `ah_plan_meal`, `ah_unplan_meal`, `ah_favorite_lists`,
 >   `ah_set_favorite_list_items` and `ah_plan_groceries`;
@@ -83,7 +84,7 @@ mode keeps two files: the AH sign-in and the bearer token).
 
 ## What it is / is not
 
-**It is** an MCP server with 39 tools and an in-house OAuth 2.1 authorization
+**It is** an MCP server with 40 tools and an in-house OAuth 2.1 authorization
 server (with an Albert Heijn login proxy), or in account mode one shared AH
 account, and nothing else: one binary, one port.
 
@@ -104,8 +105,11 @@ Out of scope, by design:
 - any payment other than at delivery: no iDEAL, cards, direct debit or gift
   cards, and no buying of purchase-stamp booklets (koopzegelboekjes);
 - reading or changing the delivery address;
-- creating, changing, deleting or rating recipes (planning existing recipes,
-  products and notes in the week planner is in scope);
+- deleting or rating recipes, changing Allerhande recipes, photos of own
+  recipes, and creating, renaming or deleting recipe categories (saving an
+  own recipe and putting it in a category is in scope, with
+  `ah_save_own_recipe`; so is planning recipes, products and notes in the
+  week planner);
 - activating personal bonus (Bonus Box) offers — they are listed read-only;
 - product comparison or web reviews (agents do that themselves);
 - creating, renaming, sharing or deleting favourite lists (their items and
@@ -484,7 +488,7 @@ are HTTP 401/403.
 
 `openWorldHint` is false for tools that only touch the account and AH's own
 catalogue. It is true ("outside text" below) for the tools that can return
-an own recipe (three recipe tools, `ah_meal_plan`, `ah_plan_groceries`), because an own recipe may be imported from any
+an own recipe (four recipe tools, `ah_meal_plan`, `ah_plan_groceries`), because an own recipe may be imported from any
 website. A client that holds back changes after outside text (De Assistent
 does) then asks before changing anything; adding stays possible where it allows
 free additions.
@@ -499,6 +503,7 @@ free additions.
 | `ah_last_chance` | read | Last-chance markdowns in a store: `store_id` or `postal_code` (first store AH returns for it). |
 | `ah_saved_recipes` | read, outside text | Recipes saved in the app (the heart) per category, own recipes ("Eigen recept") included: `kind` (`own`/`allerhande`), `id`, title, servings, minutes; `query?` filters titles. |
 | `ah_search_recipes` | read | Allerhande search: `query`, `limit`. |
+| `ah_save_own_recipe` | write, outside text | Saves an own recipe ("Eigen recept"): `title`, `ingredients`, `steps`, `servings?`, `minutes?`, `description?`, `source_url?` (https), `category?` (name or id). A new recipe with an own recipe's title is refused; `recipe_id` replaces that recipe's text and needs `confirm="yes"`. No photo (add it in the app). Destructive only with `recipe_id`. |
 | `ah_get_recipe` | read, outside text | One recipe (`id`, `kind`): servings, minutes, ingredients as text, steps, source site of an own recipe. |
 | `ah_meal_plan` | read, outside text | The week planner (*Mijn maaltijdplanner*) per day, `from?`/`to?` (default a week from today, at most 14 days), `include_empty_days?`: entries with their `id`, recipes (`recipe_kind`, `recipe_id`), products and notes; `incomplete` when AH failed on entries. |
 | `ah_plan_meal` | write, outside text | Puts one thing on a planner day: `date` plus `recipe_kind`+`recipe_id`, `product_id` or `text` (a note). Keeps what is on the day; the same entry twice is not added. Re-reads the day. |
@@ -612,6 +617,10 @@ keeps a quantity set on an item, and the list keeps its order), and
   suggests no products. The log names the failing GraphQL paths and the list
   item types AH uses. On 2026-12-10 the list types were seen: "O" is an own
   recipe, "A" an Allerhande one (AH summarises own recipes as well).
+  Saving an own recipe was verified on 2026-12-10: AH puts it in the default
+  category as "O" by itself; putting it in another category lists it there
+  as "A" (the assign call takes no kind), which the app shows correctly.
+  The tools treat a recipe as own in every category once one lists it "O".
 - **Product card** (`ah_get_product`, `internal/ah/products.go` `GetProduct`):
   on 2026-12-10 AH answered 404 on `/mobile-services/product/detail/v4/fir/{id}`
   for every product, also with an anonymous token; GraphQL `product(id:)`

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"sort"
 	"strings"
 
@@ -206,6 +207,23 @@ func SavedRecipes(ctx context.Context, c GraphQLDoer) ([]RecipeCategory, []strin
 			}
 		}
 		out = append(out, rc)
+	}
+	// An own recipe added to a category through the API is listed there as
+	// "A"; it is still listed as "O" in the default category.
+	own := map[int]bool{}
+	for _, cat := range resp.Categories {
+		for _, it := range cat.List {
+			if isOwnRecipeType(it.Type) {
+				own[it.ID] = true
+			}
+		}
+	}
+	for i := range out {
+		for j := range out[i].Recipes {
+			if r := &out[i].Recipes[j]; own[r.ID] {
+				r.Kind = RecipeOwn
+			}
+		}
 	}
 	titles, err := ownRecipeTitles(ctx, c, lookup)
 	if err != nil {
@@ -585,4 +603,97 @@ func RecipeProducts(ctx context.Context, c GraphQLDoer, kind RecipeKind, id, ser
 		out = append(out, rp)
 	}
 	return out, nil
+}
+
+// Writing own recipes, verified against the real API on 2026-12-10:
+// recipeSaveMemberRecipe creates an own recipe (or, with its id, replaces
+// one) and returns it with its id; title and description are required
+// (description may be empty). AH puts a new own recipe in the default
+// category ("Mijn Favorieten") by itself, as list type "O". There is no
+// field for a photo: it is added in the app.
+// recipeCollectionAssignRecipeToCategories adds a recipe to categories, but
+// takes no kind and lists it as type "A" there; the app showed it correctly
+// all the same. Errors carry the member id, so they are never passed on.
+
+// OwnRecipeInput is what an own recipe holds.
+type OwnRecipeInput struct {
+	ID          int // 0 for a new recipe
+	Title       string
+	Description string
+	Ingredients []string
+	Steps       []string
+	Servings    int
+	Minutes     int
+	SourceURL   string
+}
+
+// ErrRecipeRefused: AH answered FAILED.
+var ErrRecipeRefused = errors.New("ah: Albert Heijn refused the recipe change")
+
+const saveOwnRecipeMutation = `mutation MCPSaveOwnRecipe($recipe: MemberRecipeInput!) {
+  recipeSaveMemberRecipe(memberRecipe: $recipe) { status result { id } }
+}`
+
+const assignRecipeMutation = `mutation MCPAssignRecipe($recipeId: Int!, $categoryIds: [Int!]!) {
+  recipeCollectionAssignRecipeToCategories(recipeId: $recipeId, categoryIds: $categoryIds) { status }
+}`
+
+// SaveOwnRecipe creates (or with in.ID replaces) an own recipe and returns
+// its id.
+func SaveOwnRecipe(ctx context.Context, c GraphQLDoer, in OwnRecipeInput) (int, error) {
+	r := map[string]any{
+		"title":            in.Title,
+		"description":      in.Description,
+		"ingredients":      in.Ingredients,
+		"preparationSteps": in.Steps,
+		"author":           map[string]any{"origin": map[string]any{"type": "MEMBER_CREATED"}},
+	}
+	if in.ID > 0 {
+		r["id"] = in.ID
+	}
+	if in.Servings > 0 {
+		r["servingsNumber"] = in.Servings
+	}
+	if in.Minutes > 0 {
+		r["cookTime"] = in.Minutes
+	}
+	if in.SourceURL != "" {
+		src := map[string]any{"url": in.SourceURL}
+		if u, err := url.Parse(in.SourceURL); err == nil && u.Hostname() != "" {
+			src["hostName"] = u.Hostname()
+		}
+		r["source"] = src
+	}
+	var resp struct {
+		Result *struct {
+			Status string `json:"status"`
+			Result *struct {
+				ID int `json:"id"`
+			} `json:"result"`
+		} `json:"recipeSaveMemberRecipe"`
+	}
+	if err := c.DoGraphQL(ctx, saveOwnRecipeMutation, map[string]any{"recipe": r}, &resp); err != nil {
+		return 0, fmt.Errorf("save own recipe: %w", err)
+	}
+	if resp.Result == nil || resp.Result.Status != "SUCCESS" || resp.Result.Result == nil || resp.Result.Result.ID == 0 {
+		return 0, ErrRecipeRefused
+	}
+	return resp.Result.Result.ID, nil
+}
+
+// AssignRecipeToCategories adds a recipe to saved-recipe categories.
+func AssignRecipeToCategories(ctx context.Context, c GraphQLDoer, recipeID int, categoryIDs []int) error {
+	var resp struct {
+		Result *struct {
+			Status string `json:"status"`
+		} `json:"recipeCollectionAssignRecipeToCategories"`
+	}
+	vars := map[string]any{"recipeId": recipeID, "categoryIds": categoryIDs}
+	if err := c.DoGraphQL(ctx, assignRecipeMutation, vars, &resp); err != nil {
+		return fmt.Errorf("assign recipe: %w", err)
+	}
+	if resp.Result == nil || resp.Result.Status != "SUCCESS" {
+		return ErrRecipeRefused
+	}
+	return nil
 }

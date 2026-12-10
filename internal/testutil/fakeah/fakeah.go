@@ -77,7 +77,7 @@ type Fake struct {
 	LastCheckoutVars, LastConfirmVars map[string]any
 	// LastRecipeProductsVars holds the variables of the last recipe product suggestion query.
 	LastRecipeProductsVars map[string]any
-	// OwnRecipeType is the list item type of the own recipe (default MEMBER_RECIPE).
+	// OwnRecipeType is the list item type of the own recipe (default "O", as AH).
 	OwnRecipeType string
 	// RecipeFailures answers like AH did on 2026-12-05: "Subgraph errors
 	// redacted" for the member product suggestions, for the full own recipe
@@ -88,6 +88,8 @@ type Fake struct {
 	MealPlanFailures bool
 	// PlannerRefuses makes every planner write answer FAILED.
 	PlannerRefuses bool
+	// RecipeSaveRefuses makes saving an own recipe answer FAILED.
+	RecipeSaveRefuses bool
 
 	ExchangeCalls atomic.Int64
 	RefreshCalls  atomic.Int64
@@ -118,6 +120,10 @@ type Fake struct {
 	// planner holds the planner days by offset from today (nil until the
 	// first planner request).
 	planner map[int][]map[string]any
+	// savedOwn are own recipes saved through the API, by id; assigned are
+	// list items added to categories, by category id.
+	savedOwn map[int]map[string]any
+	assigned map[int][]any
 }
 
 // New starts a fake AH server, closed when t ends.
@@ -469,6 +475,12 @@ func (f *Fake) serveGraphQL(w http.ResponseWriter, r *http.Request) {
 	case strings.Contains(q, "MCPPlannerWrite"):
 		f.op("planner_write")
 		writeJSON(w, 200, f.plannerWrite(req.Variables))
+	case strings.Contains(q, "MCPSaveOwnRecipe"):
+		f.op("recipe_save")
+		writeJSON(w, 200, f.saveOwnRecipe(req.Variables))
+	case strings.Contains(q, "MCPAssignRecipe"):
+		f.op("recipe_assign")
+		writeJSON(w, 200, f.assignRecipe(req.Variables))
 	case strings.Contains(q, "MCPMealPlan"):
 		f.op("meal_plan")
 		writeJSON(w, 200, f.mealPlan())
@@ -486,10 +498,10 @@ func (f *Fake) serveGraphQL(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, f.favoriteDelete(req.Variables))
 	case strings.Contains(q, "MCPSavedRecipes"):
 		f.op("recipes_saved")
-		writeJSON(w, 200, map[string]any{"data": map[string]any{"recipeCollectionCategories": savedRecipes(f.OwnRecipeType)}})
+		writeJSON(w, 200, map[string]any{"data": map[string]any{"recipeCollectionCategories": f.savedRecipes()}})
 	case strings.Contains(q, "MCPMemberRecipeTitles"):
 		f.op("recipes_titles")
-		writeJSON(w, 200, memberRecipeTitles(q, f.RecipeFailures))
+		writeJSON(w, 200, f.memberRecipeTitles(q))
 	case strings.Contains(q, "MCPRecipeSearch"):
 		f.op("recipes_search")
 		writeJSON(w, 200, recipeSearch(req.Variables))
@@ -503,14 +515,14 @@ func (f *Fake) serveGraphQL(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, recipeProducts(q, req.Variables))
 	case strings.Contains(q, "MCPMemberRecipeSmall("):
 		f.op("recipes_member_small")
-		writeJSON(w, 200, f.recipeAnswer("recipeMemberRecipe", memberRecipe(req.Variables["id"], true)))
+		writeJSON(w, 200, f.recipeAnswer("recipeMemberRecipe", f.memberRecipe(req.Variables["id"], true)))
 	case strings.Contains(q, "MCPMemberRecipe("):
 		f.op("recipes_member")
 		if f.RecipeFailures {
 			writeJSON(w, 200, redacted("recipeMemberRecipe", "recipeMemberRecipe"))
 			return
 		}
-		writeJSON(w, 200, f.recipeAnswer("recipeMemberRecipe", memberRecipe(req.Variables["id"], false)))
+		writeJSON(w, 200, f.recipeAnswer("recipeMemberRecipe", f.memberRecipe(req.Variables["id"], false)))
 	case strings.Contains(q, "MCPRecipeSmall("), strings.Contains(q, "MCPRecipe("):
 		f.op("recipes_recipe")
 		writeJSON(w, 200, f.recipeAnswer("recipe", allerhandeRecipe(req.Variables["id"])))
