@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
@@ -43,7 +44,7 @@ func (d *Deps) setOwnRecipePhotoTool() server.ServerTool {
 			"photo is the image as base64 (JPEG or PNG, at most 10 MB and 25 megapixels; HEIC is not accepted, send it as JPEG); it is "+
 			"turned upright by its EXIF orientation and sent to AH as a JPEG without EXIF. When the photo is a cookbook page, "+
 			"crop it to the picture of the dish with crop_left, crop_top, crop_width and crop_height (fractions 0 to 1 of the upright "+
-			"photo's width and height, all four or none). When the page has no picture of the dish, do not upload the page: ask the user for a photo of "+
+			"photo's width and height, all four or none); a rough box around the dish is enough, a little margin is fine. A photo the chat names for a recipe link (\"[Foto foto-… van link …]\") is already the dish: pass it without a crop. When the page has no picture of the dish, do not upload the page: ask the user for a photo of "+
 			"the dish instead. Only own recipes; Allerhande recipes are refused. A recipe that already has a photo needs confirm=\"yes\" "+
 			"to replace it (without it: confirm_required with a preview)."),
 		mcp.WithInteger("recipe_id", mcp.Required(), mcp.Description("The own recipe's id (kind own, from ah_saved_recipes or ah_save_own_recipe).")),
@@ -59,7 +60,7 @@ func (d *Deps) setOwnRecipePhotoTool() server.ServerTool {
 			ReadOnlyHint:    mcp.ToBoolPtr(false),
 			DestructiveHint: mcp.ToBoolPtr(true), // it may replace a photo
 			IdempotentHint:  mcp.ToBoolPtr(false),
-			OpenWorldHint:   mcp.ToBoolPtr(true), // the result echoes the own recipe's title, which may be imported text
+			OpenWorldHint:   mcp.ToBoolPtr(false), // the result names the recipe by id only: no imported text, so a client may pass a chat photo after reading this plugin
 		}),
 	)
 	return server.ServerTool{Tool: tool, Handler: func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -123,8 +124,8 @@ func (d *Deps) setOwnRecipePhotoTool() server.ServerTool {
 			return d.upstream(c, "get recipe images", err), nil
 		}
 		if len(images) > 0 && !util.IsYes(a.Confirm) {
-			return toolError(codeConfirm, fmt.Sprintf("own recipe %q already has a photo; this replaces it", recipe.Title),
-				map[string]any{"recipe": map[string]any{"id": recipe.ID, "title": recipe.Title}, "has_photo": true}), nil
+			return toolError(codeConfirm, fmt.Sprintf("own recipe %d already has a photo; this replaces it", recipe.ID),
+				map[string]any{"recipe": map[string]any{"id": recipe.ID}, "has_photo": true}), nil
 		}
 		member, err := ah.MemberNumber(ctx, c.c)
 		if err != nil {
@@ -137,15 +138,56 @@ func (d *Deps) setOwnRecipePhotoTool() server.ServerTool {
 			}
 			return d.upstream(c, "upload recipe photo", err), nil
 		}
-		v := map[string]any{"recipe_id": recipe.ID, "title": recipe.Title,
+		v := map[string]any{"recipe_id": recipe.ID,
 			"uploaded": map[string]any{"width": size.X, "height": size.Y, "cropped": box != nil}}
-		after, err := ah.OwnRecipeImages(ctx, c.c, a.RecipeID)
-		if err != nil {
+		after, changed, err := d.readBackImages(ctx, c, a.RecipeID, images)
+		switch {
+		case err != nil:
 			d.logAH(c, "get recipe images", err)
 			v["warning"] = "uploaded, but the recipe's images could not be read back"
-		} else {
+		case !changed:
+			v["images"], v["image_count"] = after, len(after)
+			v["pending"] = true
+			v["note"] = "AH accepted the photo but does not list it yet; it usually shows in the app within a minute. Do not upload it again."
+		default:
 			v["images"], v["image_count"] = after, len(after)
 		}
-		return ok(fmt.Sprintf("Set the photo of own recipe %q (id %d).", recipe.Title, recipe.ID), v), nil
+		return ok(fmt.Sprintf("Set the photo of own recipe %d.", recipe.ID), v), nil
 	}}
+}
+
+// defaultPhotoReadBack: AH lists an uploaded photo after a few seconds, not at once.
+var defaultPhotoReadBack = []time.Duration{2 * time.Second, 3 * time.Second, 5 * time.Second}
+
+// readBackImages reads the recipe's images until they differ from those
+// before the upload, at most len(waits) times. changed is false when AH still
+// lists the old images after the last read.
+func (d *Deps) readBackImages(ctx context.Context, c *call, id int, before []ah.RecipeImage) ([]ah.RecipeImage, bool, error) {
+	waits := d.PhotoReadBack
+	if waits == nil {
+		waits = defaultPhotoReadBack
+	}
+	old := make(map[string]bool, len(before))
+	for _, im := range before {
+		old[im.URL] = true
+	}
+	var after []ah.RecipeImage
+	for _, w := range waits {
+		select {
+		case <-ctx.Done():
+			return after, false, ctx.Err()
+		case <-time.After(w):
+		}
+		imgs, err := ah.OwnRecipeImages(ctx, c.c, id)
+		if err != nil {
+			return after, false, err
+		}
+		after = imgs
+		for _, im := range imgs {
+			if !old[im.URL] {
+				return imgs, true, nil
+			}
+		}
+	}
+	return after, false, nil
 }

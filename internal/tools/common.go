@@ -38,6 +38,10 @@ type Deps struct {
 	// products that recipes may take (AH_MCP_STANDING_SHARE); nil means
 	// ah.DefaultStandingShare.
 	StandingShare *float64
+	// PhotoReadBack are the waits before each read of an own recipe's images
+	// after a photo upload (AH lists a new photo only after a short while);
+	// nil means defaultPhotoReadBack. Tests set zero waits.
+	PhotoReadBack []time.Duration
 }
 
 func (d *Deps) standingShare() float64 {

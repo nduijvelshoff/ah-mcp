@@ -128,6 +128,9 @@ type Fake struct {
 	// uploaded through the API.
 	images  map[int][]any
 	uploads map[int][]RecipePhoto
+	// imageLag: an upload is taken but its image is not listed (AH lists a
+	// new photo only after a short while).
+	imageLag bool
 }
 
 // New starts a fake AH server, closed when t ends.
