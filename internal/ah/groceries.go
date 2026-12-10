@@ -119,6 +119,7 @@ func articleKey(p GroceryProduct) string {
 
 type article struct {
 	key   string
+	title string // GroceryTitleKey of the first product
 	base  string
 	parts []string
 	// counted adds up; once is the largest need of an ingredient without an
@@ -126,6 +127,32 @@ type article struct {
 	counted, once float64
 	demand        map[int]float64
 	order         []int
+}
+
+// coveredBy reports whether product p is the article a recipe needs: the
+// same article key, or (for an article of at least two words) a product of
+// the same kind of size whose title holds all those words, such as "De
+// Zaanse Hoeve Halfvolle melk" for "AH Halfvolle melk". One word is too
+// little to tell ("Rode uien" are not the "Uien" a recipe asks for).
+func (a *article) coveredBy(p GroceryProduct) bool {
+	if articleKey(p) == a.key {
+		return true
+	}
+	need := strings.Fields(a.title)
+	size, ok := sizeOf(p)
+	if len(need) < 2 || !ok || size.base != a.base {
+		return false
+	}
+	have := map[string]bool{}
+	for _, w := range strings.Fields(GroceryTitleKey(p.Title)) {
+		have[w] = true
+	}
+	for _, w := range need {
+		if !have[w] {
+			return false
+		}
+	}
+	return true
 }
 
 // PlanGroceries works out what to have on the shopping list.
@@ -190,7 +217,7 @@ func PlanGroceries(standing []GroceryWant, needs []GroceryNeed, onList []Grocery
 		key := articleKey(p)
 		a := articles[key]
 		if a == nil {
-			a = &article{key: key, base: size.base, demand: map[int]float64{}}
+			a = &article{key: key, title: GroceryTitleKey(p.Title), base: size.base, demand: map[int]float64{}}
 			articles[key] = a
 			articleOrder = append(articleOrder, key)
 		}
@@ -221,7 +248,7 @@ func PlanGroceries(standing []GroceryWant, needs []GroceryNeed, onList []Grocery
 		need := a.counted + a.once
 		supply := 0.0
 		for id, p := range products {
-			if articleKey(p) != key {
+			if !a.coveredBy(p) {
 				continue
 			}
 			size, _ := sizeOf(p)

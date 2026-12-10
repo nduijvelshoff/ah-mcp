@@ -134,3 +134,35 @@ func TestGroceryTitleKey(t *testing.T) {
 		}
 	}
 }
+
+// Seen on the real account (2026-12-10): "Basis producten" holds a brand of
+// milk, the recipe's product is AH's own.
+func TestPlanGroceriesBrandVariantCovers(t *testing.T) {
+	zaanse := GroceryProduct{ID: 20, Title: "De Zaanse Hoeve Halfvolle melk", UnitSize: "2 l", Orderable: true}
+	standing := []GroceryWant{{Product: zaanse, Quantity: 1, Source: "Basis producten"}}
+	needs := []GroceryNeed{milkNeed("Groentegratin", 500)}
+	p := PlanGroceries(standing, needs, nil, GroceryOptions{StandingCovers: true})
+	if lineOf(p, milk1.ID) != nil || len(p.Covered) != 1 || !strings.Contains(p.Covered[0], "2 l") {
+		t.Fatalf("plan = %+v", p)
+	}
+	// On the shopping list it covers too, without StandingCovers.
+	onList := []GroceryWant{{Product: zaanse, Quantity: 1}}
+	if q := PlanGroceries(nil, needs, onList, GroceryOptions{}); lineOf(q, milk1.ID) != nil {
+		t.Fatalf("on list = %+v", q)
+	}
+	// A size of another kind does not count.
+	pack := GroceryProduct{ID: 21, Title: "Zaanse Hoeve Halfvolle melk", UnitSize: "per stuk"}
+	if q := PlanGroceries([]GroceryWant{{Product: pack, Quantity: 1, Source: "x"}}, needs, nil, GroceryOptions{StandingCovers: true}); lineOf(q, milk1.ID) == nil {
+		t.Fatalf("per stuk covered = %+v", q)
+	}
+}
+
+func TestPlanGroceriesOneWordArticleNeedsSameKey(t *testing.T) {
+	uien := GroceryProduct{ID: 30, Title: "AH Uien", UnitSize: "1 kg", Orderable: true}
+	rode := GroceryProduct{ID: 31, Title: "AH Rode uien", UnitSize: "500 g", Orderable: true}
+	needs := []GroceryNeed{{Recipe: "Soep", Ingredient: "ui", Amount: 200, Unit: "g", Product: uien, Quantity: 1}}
+	p := PlanGroceries([]GroceryWant{{Product: rode, Quantity: 1, Source: "Basis producten"}}, needs, nil, GroceryOptions{StandingCovers: true})
+	if l := lineOf(p, uien.ID); l == nil || l.Quantity != 1 {
+		t.Fatalf("plan = %+v", p)
+	}
+}
