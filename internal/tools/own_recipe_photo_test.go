@@ -52,7 +52,7 @@ func TestSetOwnRecipePhotoCropped(t *testing.T) {
 
 	v := h.ok("ah_set_own_recipe_photo", map[string]any{"recipe_id": id, "photo": pngBase64(t, 200, 100),
 		"crop_left": 0.5, "crop_top": 0, "crop_width": 0.5, "crop_height": 1})
-	if v["title"] != "Miniquiche met ham" || int(v["recipe_id"].(float64)) != id || v["image_count"] != 1.0 || len(list(v["images"])) != 1 {
+	if v["title"] != nil || int(v["recipe_id"].(float64)) != id || v["image_count"] != 1.0 || len(list(v["images"])) != 1 {
 		t.Fatalf("result = %v", v)
 	}
 	if up := v["uploaded"].(map[string]any); up["width"] != 100.0 || up["height"] != 100.0 || up["cropped"] != true {
@@ -77,7 +77,7 @@ func TestSetOwnRecipePhotoReplaceNeedsConfirm(t *testing.T) {
 	h.fake.SetRecipePhoto(fakeah.OwnRecipeID)
 	args := map[string]any{"recipe_id": fakeah.OwnRecipeID, "photo": pngBase64(t, 20, 20)}
 	p := h.fails("ah_set_own_recipe_photo", args, codeConfirm)
-	if r := p["recipe"].(map[string]any); r["title"] != "Rode kool-ovenschotel" || p["has_photo"] != true {
+	if r := p["recipe"].(map[string]any); r["title"] != nil || int(r["id"].(float64)) != 501 || p["has_photo"] != true {
 		t.Fatalf("preview = %v", p)
 	}
 	if n := h.fake.Ops("recipe_upload"); n != 0 {
