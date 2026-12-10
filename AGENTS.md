@@ -43,8 +43,9 @@ scripts/smoke.sh http://localhost:3000   # against a running instance
    README tool catalogue is checked against the registry by a test.
 3. **Out of scope stays out:** delivery slots, order creation and
    cancelling, payment other than at delivery (also purchase-stamp booklets),
-   the delivery address, writing recipes or the week planner (both are read
-   only), Bonus Box activation, creating, renaming, sharing or deleting
+   the delivery address, writing recipes (read only; planning a recipe,
+   product or note in the week planner is in scope, through `ah_plan_meal`
+   and `ah_unplan_meal`, which rewrite one whole day), Bonus Box activation, creating, renaming, sharing or deleting
    favourite lists (their items and quantities may be set), SSE/stdio,
    static bearer tokens, Belgium (a test scans the source for some of them).
    Placing an existing active order is in scope in this fork, only through

@@ -152,3 +152,110 @@ func TestPlanGroceriesFromPlanner(t *testing.T) {
 	h.fails("ah_plan_groceries", map[string]any{"favorite_lists": []any{"Kerst"}}, codeNotFound)
 	h.fails("ah_plan_groceries", map[string]any{"servings": 99}, codeInvalid)
 }
+
+// plannerOffset is the date offset days from today.
+func (h *harness) plannerOffset(offset int) string {
+	return h.d.today().AddDate(0, 0, offset).Format(day)
+}
+
+func dayItems(v map[string]any) []map[string]any {
+	out := []map[string]any{}
+	for _, raw := range list(v["day"].(map[string]any)["items"]) {
+		out = append(out, raw.(map[string]any))
+	}
+	return out
+}
+
+func TestPlanMeal(t *testing.T) {
+	h := newHarness(t)
+	five := h.plannerOffset(5)
+
+	// A note on an empty day.
+	v := h.ok("ah_plan_meal", map[string]any{"date": five, "text": "  Uit de   vriezer "})
+	items := dayItems(v)
+	if v["added"] != true || len(items) != 1 || items[0]["type"] != "note" || items[0]["text"] != "Uit de vriezer" || items[0]["id"] == nil {
+		t.Fatalf("note = %v", v)
+	}
+	noteID := items[0]["id"]
+
+	// A product next to it: the note stays, with its id; the title is AH's.
+	v = h.ok("ah_plan_meal", map[string]any{"date": five, "product_id": fakeah.Milk1L})
+	items = dayItems(v)
+	if len(items) != 2 || items[0]["id"] != noteID || items[1]["title"] != "AH Halfvolle melk" || v["warning"] != nil {
+		t.Fatalf("product = %v", v)
+	}
+
+	// An Allerhande and an own recipe, with their real titles.
+	v = h.ok("ah_plan_meal", map[string]any{"date": five, "recipe_kind": "allerhande", "recipe_id": fakeah.AllerhandeRecipeID})
+	if items = dayItems(v); len(items) != 3 || items[2]["recipe_kind"] != "allerhande" || items[2]["title"] != "Stamppot boerenkool" {
+		t.Fatalf("recipe = %v", v)
+	}
+	v = h.ok("ah_plan_meal", map[string]any{"date": five, "recipe_kind": "own", "recipe_id": fakeah.OwnRecipeID})
+	if items = dayItems(v); len(items) != 4 || items[3]["recipe_kind"] != "own" {
+		t.Fatalf("own recipe = %v", v)
+	}
+
+	// The same recipe again: nothing written.
+	writes := h.fake.Ops("planner_write")
+	v = h.ok("ah_plan_meal", map[string]any{"date": five, "recipe_kind": "own", "recipe_id": fakeah.OwnRecipeID})
+	if v["added"] != false || h.fake.Ops("planner_write") != writes {
+		t.Fatalf("duplicate = %v", v)
+	}
+
+	// Existing entries are written back as AH holds them (HTML entities too).
+	h.ok("ah_plan_meal", map[string]any{"date": h.plannerOffset(2), "text": "Boodschappen halen"})
+	day2 := h.fake.PlannerDay(2)
+	if len(day2) != 3 || day2[0]["text"] != "Kerstmarkt school &amp; daarna uit eten." {
+		t.Fatalf("day 2 = %v", day2)
+	}
+
+	// Arguments.
+	h.fails("ah_plan_meal", map[string]any{"date": five}, codeInvalid)
+	h.fails("ah_plan_meal", map[string]any{"date": five, "text": "x", "product_id": fakeah.Milk1L}, codeInvalid)
+	h.fails("ah_plan_meal", map[string]any{"date": five, "recipe_id": fakeah.OwnRecipeID}, codeInvalid)
+	h.fails("ah_plan_meal", map[string]any{"date": five, "recipe_kind": "mine", "recipe_id": 1}, codeInvalid)
+	h.fails("ah_plan_meal", map[string]any{"date": "morgen", "text": "x"}, codeInvalid)
+	h.fails("ah_plan_meal", map[string]any{"date": five, "text": strings.Repeat("x", 201)}, codeInvalid)
+	h.fails("ah_plan_meal", map[string]any{"date": h.plannerOffset(20), "text": "x"}, codeInvalid)
+	h.fails("ah_plan_meal", map[string]any{"date": h.plannerOffset(-1), "text": "x"}, codeInvalid)
+	h.fails("ah_plan_meal", map[string]any{"date": five, "product_id": 999999}, codeNotFound)
+}
+
+func TestPlanMealRefused(t *testing.T) {
+	h := newHarness(t)
+	h.fake.PlannerRefuses = true
+	d := h.fails("ah_plan_meal", map[string]any{"date": h.plannerOffset(4), "text": "x"}, codeUpstream)
+	if strings.Contains(fmt.Sprint(d), "12345678") || len(h.fake.PlannerDay(4)) != 0 {
+		t.Fatalf("refused = %v, day = %v", d, h.fake.PlannerDay(4))
+	}
+	// A day with an entry the server cannot read is not rewritten.
+	h.fake.PlannerRefuses = false
+	h.fake.MealPlanFailures = true
+	h.fails("ah_plan_meal", map[string]any{"date": h.plannerOffset(3), "text": "x"}, codeUpstream)
+	h.ok("ah_plan_meal", map[string]any{"date": h.plannerOffset(4), "text": "x"})
+}
+
+func TestUnplanMeal(t *testing.T) {
+	h := newHarness(t)
+	one := h.plannerOffset(1)
+	before := h.fake.PlannerDay(1) // baguette, own recipe
+	baguette, own := before[0]["id"], before[1]["id"]
+
+	d := h.fails("ah_unplan_meal", map[string]any{"date": one, "item_id": baguette}, codeConfirm)
+	if d["would_remove"].(map[string]any)["product_id"] != float64(fakeah.Baguette) || len(h.fake.PlannerDay(1)) != 2 {
+		t.Fatalf("preview = %v", d)
+	}
+	v := h.ok("ah_unplan_meal", map[string]any{"date": one, "item_id": baguette, "confirm": "yes"})
+	after := h.fake.PlannerDay(1)
+	if len(after) != 1 || after[0]["id"] != own || v["warning"] != nil || len(dayItems(v)) != 1 {
+		t.Fatalf("unplan = %v, day = %v", v, after)
+	}
+	h.fails("ah_unplan_meal", map[string]any{"date": one, "item_id": baguette, "confirm": "yes"}, codeNotFound)
+	h.fails("ah_unplan_meal", map[string]any{"date": one, "item_id": 0}, codeInvalid)
+
+	// The last entry: the day is empty afterwards.
+	h.ok("ah_unplan_meal", map[string]any{"date": one, "item_id": own, "confirm": "yes"})
+	if len(h.fake.PlannerDay(1)) != 0 {
+		t.Fatalf("day = %v", h.fake.PlannerDay(1))
+	}
+}

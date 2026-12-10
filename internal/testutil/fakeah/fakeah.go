@@ -86,6 +86,8 @@ type Fake struct {
 	RecipeFailures bool
 	// MealPlanFailures makes one planner entry fail ("Subgraph errors redacted").
 	MealPlanFailures bool
+	// PlannerRefuses makes every planner write answer FAILED.
+	PlannerRefuses bool
 
 	ExchangeCalls atomic.Int64
 	RefreshCalls  atomic.Int64
@@ -113,6 +115,9 @@ type Fake struct {
 	reqLog         []string
 	favorites      []*favList
 	forbidRefreshs bool
+	// planner holds the planner days by offset from today (nil until the
+	// first planner request).
+	planner map[int][]map[string]any
 }
 
 // New starts a fake AH server, closed when t ends.
@@ -461,6 +466,9 @@ func (f *Fake) serveGraphQL(w http.ResponseWriter, r *http.Request) {
 		f.op("product")
 		id, _ := req.Variables["id"].(float64)
 		writeJSON(w, 200, groceryProduct(int(id)))
+	case strings.Contains(q, "MCPPlannerWrite"):
+		f.op("planner_write")
+		writeJSON(w, 200, f.plannerWrite(req.Variables))
 	case strings.Contains(q, "MCPMealPlan"):
 		f.op("meal_plan")
 		writeJSON(w, 200, f.mealPlan())

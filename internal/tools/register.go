@@ -2,7 +2,7 @@ package tools
 
 import "github.com/mark3labs/mcp-go/server"
 
-// All returns every tool, in catalogue order. Exactly these 37 tools are
+// All returns every tool, in catalogue order. Exactly these 39 tools are
 // exposed; there are no hidden or stub tools.
 func (d *Deps) All() []server.ServerTool {
 	return []server.ServerTool{
@@ -20,6 +20,8 @@ func (d *Deps) All() []server.ServerTool {
 		d.getRecipeTool(),
 		d.recipeProductsTool(),
 		d.mealPlanTool(),
+		d.planMealTool(),
+		d.unplanMealTool(),
 		// Bonus
 		d.bonusOffersTool(),
 		d.bonusGroupTool(),

@@ -23,10 +23,15 @@ import (
 // product to a favorite list or update the quantity of an existing one",
 // AH's schema of 2026-01-18).
 //
-// UNVERIFIED: from gwillem/appie-go@65f41ab (shoppinglist.go: favoriteListV2,
+// From gwillem/appie-go@65f41ab (shoppinglist.go: favoriteListV2,
 // favoriteListProductsAddV2, favoriteListProductsDeleteV2, ids in upper
 // case) and olekpuchka/albert-heijn-mcp@f6f0486 (updatedAt; Apache-2.0, query
-// shape only). Not run by this server yet. Lists are never cached.
+// shape only). Verified against the real API on 2026-12-10: reading lists and
+// items, and setting a quantity (AH keeps it; the list keeps its order).
+// Lists are never cached.
+//
+// UNVERIFIED: favoriteListProductsDeleteV2 (removing) from
+// gwillem/appie-go@65f41ab; not run on a real list yet.
 
 // FavoriteList is a named list.
 type FavoriteList struct {

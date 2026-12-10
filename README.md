@@ -14,8 +14,9 @@ account behind a static token. Agents can then:
   already placed** (this fork, see below);
 - read saved, own and Allerhande recipes and get a product per ingredient
   (this fork);
-- read the week planner and the favourite lists, set how many of each product
-  a favourite list holds, and work out the groceries for the planned days:
+- read and change the week planner, read the favourite lists, set how many of
+  each product a favourite list holds, and work out the groceries for the
+  planned days:
   recipe ingredients added up and rounded to whole packages, on top of the
   favourite lists (this fork).
 
@@ -38,7 +39,7 @@ account behind a static token. Agents can then:
 > - recipes, read only: `ah_saved_recipes`, `ah_search_recipes`,
 >   `ah_get_recipe` and `ah_recipe_products` ([Tool catalogue](#tool-catalogue));
 > - [Week planner and favourite lists](#week-planner-and-favourite-lists):
->   `ah_meal_plan` (read only), `ah_favorite_lists`,
+>   `ah_meal_plan`, `ah_plan_meal`, `ah_unplan_meal`, `ah_favorite_lists`,
 >   `ah_set_favorite_list_items` and `ah_plan_groceries`;
 > - `openWorldHint` is false except where a tool can return text from
 >   outside AH ([Tool catalogue](#tool-catalogue));
@@ -82,7 +83,7 @@ mode keeps two files: the AH sign-in and the bearer token).
 
 ## What it is / is not
 
-**It is** an MCP server with 37 tools and an in-house OAuth 2.1 authorization
+**It is** an MCP server with 39 tools and an in-house OAuth 2.1 authorization
 server (with an Albert Heijn login proxy), or in account mode one shared AH
 account, and nothing else: one binary, one port.
 
@@ -103,8 +104,8 @@ Out of scope, by design:
 - any payment other than at delivery: no iDEAL, cards, direct debit or gift
   cards, and no buying of purchase-stamp booklets (koopzegelboekjes);
 - reading or changing the delivery address;
-- creating, changing, deleting or rating recipes, and planning in the week
-  planner (AH refuses it through the API; the planner is read only);
+- creating, changing, deleting or rating recipes (planning existing recipes,
+  products and notes in the week planner is in scope);
 - activating personal bonus (Bonus Box) offers — they are listed read-only;
 - product comparison or web reviews (agents do that themselves);
 - creating, renaming, sharing or deleting favourite lists (their items and
@@ -458,8 +459,16 @@ reasons per product, `unmatched` ingredients (no AH product: search them),
 `skipped_optional`, `unavailable` and the planner's notes. The assistant shows
 it and lets the user drop what they still have before adding.
 
-The planner itself is read only: AH refuses planning through its API (seen by
-olekpuchka/albert-heijn-mcp), so recipes are planned in the app.
+**Planning.** `ah_plan_meal` puts one recipe (Allerhande or own), product or
+note on a day, next to what is there; the same one twice is not added again.
+`ah_unplan_meal` takes one entry off by its id from `ah_meal_plan`
+(destructive, `confirm="yes"`). Both re-read the day. AH's planner holds
+today and the next 13 days, and its write call (seen on a real account on
+2026-12-10, despite earlier reports that AH refuses it) replaces a whole day:
+the tools read the day, change it and write all of it back, each entry with
+its id and full content, so the other entries keep theirs. A day holding an
+entry the server cannot read in full is not rewritten. AH stores any title it
+is sent, so the tools look up the real title first.
 
 ## Tool catalogue
 
@@ -491,7 +500,9 @@ free additions.
 | `ah_saved_recipes` | read, outside text | Recipes saved in the app (the heart) per category, own recipes ("Eigen recept") included: `kind` (`own`/`allerhande`), `id`, title, servings, minutes; `query?` filters titles. |
 | `ah_search_recipes` | read | Allerhande search: `query`, `limit`. |
 | `ah_get_recipe` | read, outside text | One recipe (`id`, `kind`): servings, minutes, ingredients as text, steps, source site of an own recipe. |
-| `ah_meal_plan` | read, outside text | The week planner (*Mijn maaltijdplanner*) per day, `from?`/`to?` (default a week from today, at most 14 days), `include_empty_days?`: recipes (`recipe_kind`, `recipe_id`), products and notes; `incomplete` when AH failed on entries. Read only. |
+| `ah_meal_plan` | read, outside text | The week planner (*Mijn maaltijdplanner*) per day, `from?`/`to?` (default a week from today, at most 14 days), `include_empty_days?`: entries with their `id`, recipes (`recipe_kind`, `recipe_id`), products and notes; `incomplete` when AH failed on entries. |
+| `ah_plan_meal` | write, outside text | Puts one thing on a planner day: `date` plus `recipe_kind`+`recipe_id`, `product_id` or `text` (a note). Keeps what is on the day; the same entry twice is not added. Re-reads the day. |
+| `ah_unplan_meal` | destructive, outside text | Takes one entry off a planner day: `date`, `item_id` (the entry's id from `ah_meal_plan`). Requires `confirm="yes"`. Re-reads the day. |
 | `ah_recipe_products` | read, outside text | AH's product per ingredient (`id`, `kind`, `servings?` for Allerhande), like *Voeg producten toe*; `add_items` ready for `ah_add_to_shopping_list`; without suggestions from AH, the ingredients as text. Adds nothing. |
 | `ah_bonus_offers` | read | `period=current\|next`, `keyword?`, `limit`; base/bonus price, discount %, computed tiers, period dates, `conditions` (e.g. exclusions), `store_only`, `stapel_bonus`. |
 | `ah_bonus_group` | read | Products of a group deal: `segment_id`, `period?`. |
@@ -587,7 +598,11 @@ page and personal bonus status. In this fork, since 2026-12-04: account mode
 (`ah-mcp login` and the server behind a relay on a Mac); since 2026-12-05,
 on a real delivery-bundle order: reopening it, editing it with the cart tools
 in `active_order` mode, and placing it again paid at delivery
-(`ah_checkout_preview`, `ah_checkout_confirm`). Still marked `// UNVERIFIED`:
+(`ah_checkout_preview`, `ah_checkout_confirm`); since 2026-12-10, through
+account mode: the week planner (reading, and writing notes, products,
+Allerhande and own recipes), the favourite lists and their quantities (AH
+keeps a quantity set on an item, and the list keeps its order), and
+`ah_plan_groceries` on the real planner. Still marked `// UNVERIFIED`:
 
 - **Recipes** (`internal/ah/recipes.go`): the queries pass AH's validation.
   On real data (2026-12-05) the saved list found an own recipe, but its
@@ -596,12 +611,13 @@ in `active_order` mode, and placing it again paid at delivery
   the other kind when one fails, and return the ingredients as text when AH
   suggests no products. The log names the failing GraphQL paths and the list
   item types AH uses; which type marks an own recipe is still unknown.
-- **Week planner** (`internal/ah/planner.go`): the query shape comes from
-  olekpuchka/albert-heijn-mcp@f6f0486 and is run on real accounts by
-  helmerzNL/MealieShopper; not yet run by this server.
-- **Favourite lists** (`internal/ah/favorites.go`): `favoriteListV2` and the
-  add/delete mutations come from appie-go; whether AH keeps a quantity set on
-  a list item (the app does not show it) is not yet seen on a real list.
+- **Product card** (`ah_get_product`, `internal/ah/products.go` `GetProduct`):
+  on 2026-12-10 AH answered 404 on `/mobile-services/product/detail/v4/fir/{id}`
+  for every product, also with an anonymous token; GraphQL `product(id:)`
+  still answers. `ah_plan_groceries` and the favourite-list tools use the
+  GraphQL lookup; `ah_get_product` does not yet.
+- **Removing from a favourite list** (`favoriteListProductsDeleteV2`,
+  quantity 0 in `ah_set_favorite_list_items`): not yet run on a real list.
 - **Draft orders** (`internal/ah/basket.go` heuristic): active-order detection
   and the cart tools were seen working on a reopened order, not yet on a
   draft order (slot chosen in the app, never placed).

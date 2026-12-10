@@ -19,8 +19,8 @@ import (
 	"github.com/fedorov-xyz/ah-mcp/internal/util"
 )
 
-const plannerNote = "The week planner is read only here: AH's API refuses planning, so the user adds recipes, products and notes to a day " +
-	"in the AH app (Koken → Mijn maaltijdplanner). To shop for the planned days, use ah_plan_groceries."
+const plannerNote = "The week planner is the one in the AH app (Koken → Mijn maaltijdplanner), two weeks from today. Plan a recipe, product " +
+	"or note with ah_plan_meal and take an entry off with ah_unplan_meal. To shop for the planned days, use ah_plan_groceries."
 
 const favoritesNote = "Favourite lists are the user's own lists in the AH app (\"Zelfgemaakte lijstjes\", e.g. \"Basis producten\"). " +
 	"The app does not show quantities, but AH keeps one per product: set it with ah_set_favorite_list_items " +
@@ -632,4 +632,258 @@ func (d *Deps) planGroceries(c *call, from, to string, listNames []string, servi
 		summary += fmt.Sprintf(", %d recipe(s) AH gave no products for", len(failed))
 	}
 	return ok(summary+".", v)
+}
+
+// plannerDay reads the planner and returns the day date (YYYY-MM-DD) as AH
+// holds it. AH only shows (and takes) the two weeks from today.
+func (d *Deps) plannerDay(c *call, date string) (ah.PlannerDay, *mcp.CallToolResult) {
+	all, _, err := ah.MealPlan(c.ctx, c.c)
+	if err != nil {
+		return ah.PlannerDay{}, d.upstream(c, "get meal plan", err)
+	}
+	for _, dd := range all {
+		if util.DayOf(dd.Date) == date {
+			dd.Date = date
+			return dd, nil
+		}
+	}
+	return ah.PlannerDay{}, invalid(fmt.Sprintf("%s is not in the planner: AH's planner holds today and the next 13 days", date))
+}
+
+// writableDay refuses a day with an entry the server cannot write back.
+func writableDay(dd ah.PlannerDay) *mcp.CallToolResult {
+	for _, it := range dd.Items {
+		if it.Type == ah.PlannerOther {
+			return toolError(codeUpstream, dd.Date+" holds a planner entry this server cannot read in full; change this day in the AH app", nil)
+		}
+	}
+	return nil
+}
+
+func plannerDate(s string) (string, *mcp.CallToolResult) {
+	t, err := time.ParseInLocation(day, strings.TrimSpace(s), amsterdam)
+	if err != nil {
+		return "", invalid("date must be a date as YYYY-MM-DD")
+	}
+	return t.Format(day), nil
+}
+
+func samePlanned(a, b ah.PlannerItem) bool {
+	switch {
+	case a.Type != b.Type:
+		return false
+	case a.Type == ah.PlannerRecipe:
+		return a.RecipeKind == b.RecipeKind && a.RecipeID == b.RecipeID
+	case a.Type == ah.PlannerProduct:
+		return a.ProductID == b.ProductID
+	case a.Type == ah.PlannerNote:
+		return strings.EqualFold(strings.TrimSpace(a.Text), strings.TrimSpace(b.Text))
+	}
+	return false
+}
+
+func plannerAnnotations(title string, destructive, idempotent bool) mcp.ToolOption {
+	return mcp.WithToolAnnotation(mcp.ToolAnnotation{
+		Title:           title,
+		ReadOnlyHint:    mcp.ToBoolPtr(false),
+		DestructiveHint: mcp.ToBoolPtr(destructive),
+		IdempotentHint:  mcp.ToBoolPtr(idempotent),
+		OpenWorldHint:   mcp.ToBoolPtr(true), // the day shows own recipes and notes
+	})
+}
+
+// maxNoteRunes caps a planner note.
+const maxNoteRunes = 200
+
+func (d *Deps) planMealTool() server.ServerTool {
+	tool := mcp.NewTool("ah_plan_meal",
+		mcp.WithDescription("Put one thing on a day of the AH week planner (\"Mijn maaltijdplanner\"): a recipe (recipe_kind and recipe_id, "+
+			"from ah_saved_recipes, ah_search_recipes or ah_meal_plan), a product (product_id) or a note (text, e.g. \"Uit de vriezer\"). "+
+			"Pass exactly one of these. What is already on the day stays; the same recipe, product or note twice is not added again. "+
+			"The result re-reads the day. "+plannerNote),
+		mcp.WithString("date", mcp.Required(), mcp.Description("The day, YYYY-MM-DD: today or one of the next 13 days.")),
+		mcp.WithString("recipe_kind", mcp.Enum(string(ah.RecipeAllerhande), string(ah.RecipeOwn)), mcp.Description("allerhande or own, with recipe_id.")),
+		mcp.WithNumber("recipe_id", mcp.Description("Id of the recipe, with recipe_kind.")),
+		mcp.WithNumber("product_id", mcp.Description("Id of a product, from a search or list tool.")),
+		mcp.WithString("text", mcp.Description(fmt.Sprintf("A note, at most %d characters.", maxNoteRunes))),
+		plannerAnnotations("Albert Heijn: Plan Meal", false, true),
+	)
+	return server.ServerTool{Tool: tool, Handler: func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		var a struct {
+			Date       string `json:"date"`
+			RecipeKind string `json:"recipe_kind"`
+			RecipeID   int    `json:"recipe_id"`
+			ProductID  int    `json:"product_id"`
+			Text       string `json:"text"`
+		}
+		if r := bind(req, &a); r != nil {
+			return r, nil
+		}
+		date, fail := plannerDate(a.Date)
+		if fail != nil {
+			return fail, nil
+		}
+		text := strings.Join(strings.Fields(a.Text), " ")
+		given := 0
+		for _, set := range []bool{a.RecipeID != 0 || a.RecipeKind != "", a.ProductID != 0, text != ""} {
+			if set {
+				given++
+			}
+		}
+		switch {
+		case given != 1:
+			return invalid("pass exactly one of recipe_kind with recipe_id, product_id or text"), nil
+		case (a.RecipeID != 0 || a.RecipeKind != "") && (a.RecipeID <= 0 || (a.RecipeKind != string(ah.RecipeAllerhande) && a.RecipeKind != string(ah.RecipeOwn))):
+			return invalid("a recipe needs recipe_kind (allerhande or own) and a positive recipe_id"), nil
+		case a.ProductID < 0:
+			return invalid("product_id must be positive"), nil
+		case len([]rune(text)) > maxNoteRunes:
+			return invalid(fmt.Sprintf("text may be at most %d characters", maxNoteRunes)), nil
+		}
+		c, fail := d.begin(ctx)
+		if fail != nil {
+			return fail, nil
+		}
+		dd, fail := d.plannerDay(c, date)
+		if fail != nil {
+			return fail, nil
+		}
+		// The real title: AH stores whatever title it is sent.
+		var item ah.PlannerItem
+		switch {
+		case a.RecipeID != 0:
+			r, err := ah.GetRecipe(ctx, c.c, ah.RecipeKind(a.RecipeKind), a.RecipeID)
+			if errors.Is(err, ah.ErrRecipeNotFound) {
+				return toolError(codeNotFound, fmt.Sprintf("no %s recipe %d", a.RecipeKind, a.RecipeID), nil), nil
+			}
+			if err != nil {
+				return d.upstream(c, "get recipe", err), nil
+			}
+			item = ah.NewPlannerRecipe(ah.RecipeKind(a.RecipeKind), a.RecipeID, r.Title)
+		case a.ProductID != 0:
+			p, err := d.groceryProduct(c, a.ProductID)
+			if errors.Is(err, ah.ErrProductUnknown) {
+				return toolError(codeNotFound, fmt.Sprintf("Albert Heijn has no product %d", a.ProductID), nil), nil
+			}
+			if err != nil {
+				return d.upstream(c, "get product", err), nil
+			}
+			item = ah.NewPlannerProduct(a.ProductID, p.Title)
+		default:
+			item = ah.NewPlannerNote(text)
+		}
+		for _, it := range dd.Items {
+			if samePlanned(it, item) {
+				return ok(fmt.Sprintf("Already planned on %s; nothing changed.", date),
+					map[string]any{"day": dd, "added": false, "note": plannerNote}), nil
+			}
+		}
+		if fail := writableDay(dd); fail != nil {
+			return fail, nil
+		}
+		if err := ah.WritePlannerDay(ctx, c.c, date, append(append([]ah.PlannerItem{}, dd.Items...), item)); err != nil {
+			if errors.Is(err, ah.ErrPlannerRefused) {
+				return toolError(codeUpstream, "Albert Heijn refused the change; the day is as it was", nil), nil
+			}
+			return d.upstream(c, "write planner day", err), nil
+		}
+		after, fail := d.plannerDay(c, date)
+		if fail != nil {
+			return fail, nil
+		}
+		added, kept := false, 0
+		for _, it := range after.Items {
+			added = added || samePlanned(it, item)
+			for _, was := range dd.Items {
+				if it.ID != 0 && it.ID == was.ID {
+					kept++
+				}
+			}
+		}
+		v := map[string]any{"day": after, "added": added, "note": plannerNote}
+		if !added || kept != len(dd.Items) {
+			v["warning"] = "the day re-read differs from what was written: check it in the AH app"
+		}
+		what := item.Title
+		if item.Type == ah.PlannerNote {
+			what = "note"
+		}
+		return ok(fmt.Sprintf("Planned %s on %s (%d item(s) on that day).", what, date, len(after.Items)), v), nil
+	}}
+}
+
+func (d *Deps) unplanMealTool() server.ServerTool {
+	tool := mcp.NewTool("ah_unplan_meal",
+		mcp.WithDescription("Take one entry off a day of the AH week planner. item_id is the entry's id from ah_meal_plan (not the recipe or "+
+			"product id). Requires confirm=\"yes\" (without it: confirm_required with a preview). The rest of the day stays. "+
+			"The result re-reads the day. "+plannerNote),
+		mcp.WithString("date", mcp.Required(), mcp.Description("The day, YYYY-MM-DD.")),
+		mcp.WithNumber("item_id", mcp.Required(), mcp.Description("The entry's id from ah_meal_plan.")),
+		confirmParam(`Must be "yes" to take the entry off the planner.`),
+		plannerAnnotations("Albert Heijn: Unplan Meal", true, true),
+	)
+	return server.ServerTool{Tool: tool, Handler: func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		var a struct {
+			Date    string `json:"date"`
+			ItemID  int    `json:"item_id"`
+			Confirm string `json:"confirm"`
+		}
+		if r := bind(req, &a); r != nil {
+			return r, nil
+		}
+		date, fail := plannerDate(a.Date)
+		if fail != nil {
+			return fail, nil
+		}
+		if a.ItemID <= 0 {
+			return invalid("item_id must be the entry's id from ah_meal_plan"), nil
+		}
+		c, fail := d.begin(ctx)
+		if fail != nil {
+			return fail, nil
+		}
+		dd, fail := d.plannerDay(c, date)
+		if fail != nil {
+			return fail, nil
+		}
+		var target *ah.PlannerItem
+		rest := []ah.PlannerItem{}
+		for i, it := range dd.Items {
+			if it.ID == a.ItemID {
+				target = &dd.Items[i]
+				continue
+			}
+			rest = append(rest, it)
+		}
+		if target == nil {
+			return toolError(codeNotFound, fmt.Sprintf("%s has no planner entry %d", date, a.ItemID), map[string]any{"day": dd}), nil
+		}
+		if !util.IsYes(a.Confirm) {
+			return toolError(codeConfirm, fmt.Sprintf("this takes one entry off the planner on %s", date),
+				map[string]any{"would_remove": target, "day": dd}), nil
+		}
+		if fail := writableDay(dd); fail != nil {
+			return fail, nil
+		}
+		if err := ah.WritePlannerDay(ctx, c.c, date, rest); err != nil {
+			if errors.Is(err, ah.ErrPlannerRefused) {
+				return toolError(codeUpstream, "Albert Heijn refused the change; the day is as it was", nil), nil
+			}
+			return d.upstream(c, "write planner day", err), nil
+		}
+		after, fail := d.plannerDay(c, date)
+		if fail != nil {
+			return fail, nil
+		}
+		v := map[string]any{"day": after, "removed": target, "note": plannerNote}
+		for _, it := range after.Items {
+			if it.ID == a.ItemID {
+				v["warning"] = "the entry is still on the day: check it in the AH app"
+			}
+		}
+		if len(after.Items) != len(rest) {
+			v["warning"] = "the day re-read differs from what was written: check it in the AH app"
+		}
+		return ok(fmt.Sprintf("Took 1 entry off %s (%d item(s) left).", date, len(after.Items)), v), nil
+	}}
 }

@@ -179,29 +179,20 @@ func (f *Fake) favoriteDelete(vars map[string]any) map[string]any {
 // pancakes again in nine days (outside a default week). With
 // MealPlanFailures one entry fails like an unpublished recipe.
 func (f *Fake) mealPlan() map[string]any {
-	loc, err := time.LoadLocation("Europe/Amsterdam")
-	if err != nil {
-		loc = time.UTC
-	}
-	today := time.Now().In(loc)
-	planned := map[int][]any{
-		0: {map[string]any{"__typename": "WeekPlannerRecipeItem", "recipeId": PancakesRecipeID, "recipeTitle": "Pannenkoeken"}},
-		1: {map[string]any{"__typename": "WeekPlannerProductItem", "productId": Baguette, "productTitle": "AH Stokbrood wit"},
-			map[string]any{"__typename": "WeekPlannerMemberRecipeItem", "recipeId": OwnRecipeID, "recipeTitle": "Rode kool-ovenschotel"}},
-		2: {map[string]any{"__typename": "WeekPlannerNoteItem", "text": "Kerstmarkt school &amp; daarna uit eten."},
-			map[string]any{"__typename": "WeekPlannerRecipeItem", "recipeId": CheesecakeRecipeID, "recipeTitle": "Kwarktaart"}},
-		9: {map[string]any{"__typename": "WeekPlannerRecipeItem", "recipeId": PancakesRecipeID, "recipeTitle": "Pannenkoeken"}},
-	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.initPlanner()
+	today := plannerToday()
 	var errs []any
-	if f.MealPlanFailures {
-		planned[3] = []any{nil}
-		errs = append(errs, map[string]any{"message": "Subgraph errors redacted", "path": []any{"recipeWeekPlannerOverview", "days", 3, "items", 0}})
-	}
 	days := []any{}
 	for i := 0; i < 14; i++ {
-		items := planned[i]
-		if items == nil {
-			items = []any{}
+		items := []any{}
+		for _, it := range f.planner[i] {
+			items = append(items, it)
+		}
+		if f.MealPlanFailures && i == 3 {
+			items = append(items, nil)
+			errs = append(errs, map[string]any{"message": "Subgraph errors redacted", "path": []any{"recipeWeekPlannerOverview", "days", 3, "items", len(items) - 1}})
 		}
 		days = append(days, map[string]any{"date": today.AddDate(0, 0, i).Format("2006-01-02"), "items": items})
 	}
@@ -210,6 +201,114 @@ func (f *Fake) mealPlan() map[string]any {
 		out["errors"] = errs
 	}
 	return out
+}
+
+func plannerToday() time.Time {
+	loc, err := time.LoadLocation("Europe/Amsterdam")
+	if err != nil {
+		loc = time.UTC
+	}
+	t := time.Now().In(loc)
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, loc)
+}
+
+func (f *Fake) plannerID() int {
+	f.seq++
+	return 15950000 + f.seq
+}
+
+func (f *Fake) initPlanner() {
+	if f.planner != nil {
+		return
+	}
+	item := func(m map[string]any) map[string]any {
+		m["id"] = f.plannerID()
+		return m
+	}
+	f.planner = map[int][]map[string]any{
+		0: {item(map[string]any{"__typename": "WeekPlannerRecipeItem", "recipeId": PancakesRecipeID, "recipeTitle": "Pannenkoeken"})},
+		1: {item(map[string]any{"__typename": "WeekPlannerProductItem", "productId": Baguette, "productTitle": "AH Stokbrood wit"}),
+			item(map[string]any{"__typename": "WeekPlannerMemberRecipeItem", "recipeId": OwnRecipeID, "recipeTitle": "Rode kool-ovenschotel"})},
+		2: {item(map[string]any{"__typename": "WeekPlannerNoteItem", "text": "Kerstmarkt school &amp; daarna uit eten."}),
+			item(map[string]any{"__typename": "WeekPlannerRecipeItem", "recipeId": CheesecakeRecipeID, "recipeTitle": "Kwarktaart"})},
+		9: {item(map[string]any{"__typename": "WeekPlannerRecipeItem", "recipeId": PancakesRecipeID, "recipeTitle": "Pannenkoeken"})},
+	}
+}
+
+// plannerWrite answers recipeUpdateWeekPlannerItems as AH did on
+// 2026-12-10: each day sent replaces that day's items; an item with an id
+// keeps it, one without gets a new one; one incomplete item (or a day
+// outside the two weeks) fails the whole write, naming the member id.
+func (f *Fake) plannerWrite(vars map[string]any) map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.initPlanner()
+	failed := map[string]any{"data": map[string]any{"recipeUpdateWeekPlannerItems": map[string]any{
+		"status": "FAILED", "errorMessage": "Mutation 'recipeUpdateWeekPlannerItems' failed for memberId: 12345678"}}}
+	if f.PlannerRefuses {
+		return failed
+	}
+	input, _ := vars["input"].(map[string]any)
+	daysIn, _ := input["days"].([]any)
+	today := plannerToday()
+	next := map[int][]map[string]any{}
+	for _, raw := range daysIn {
+		dm, _ := raw.(map[string]any)
+		date, _ := dm["date"].(string)
+		t, err := time.ParseInLocation("2006-01-02", date, today.Location())
+		offset := int(t.Sub(today).Hours()/24 + 0.5)
+		if err != nil || offset < 0 || offset > 13 {
+			return failed
+		}
+		items, _ := dm["items"].([]any)
+		day := []map[string]any{}
+		for _, ri := range items {
+			m, _ := ri.(map[string]any)
+			id := idOf(m["id"])
+			if id == 0 {
+				id = f.plannerID()
+			}
+			str := func(k string) string { v, _ := m[k].(string); return v }
+			var out map[string]any
+			switch m["type"] {
+			case "NOTE":
+				if str("text") != "" {
+					out = map[string]any{"__typename": "WeekPlannerNoteItem", "text": str("text")}
+				}
+			case "RECIPE", "MEMBER_RECIPE":
+				if idOf(m["recipeId"]) != 0 && str("recipeTitle") != "" {
+					tn := "WeekPlannerRecipeItem"
+					if m["type"] == "MEMBER_RECIPE" {
+						tn = "WeekPlannerMemberRecipeItem"
+					}
+					out = map[string]any{"__typename": tn, "recipeId": idOf(m["recipeId"]), "recipeTitle": str("recipeTitle")}
+				}
+			case "PRODUCT":
+				if idOf(m["productId"]) != 0 && str("productTitle") != "" {
+					out = map[string]any{"__typename": "WeekPlannerProductItem", "productId": idOf(m["productId"]), "productTitle": str("productTitle")}
+				}
+			}
+			if out == nil {
+				return failed
+			}
+			out["id"] = id
+			day = append(day, out)
+		}
+		next[offset] = day
+	}
+	for off, day := range next {
+		f.planner[off] = day
+	}
+	return map[string]any{"data": map[string]any{"recipeUpdateWeekPlannerItems": map[string]any{"status": "SUCCESS", "errorMessage": nil}}}
+}
+
+// PlannerDay returns the items AH holds on the day offset days from today
+// (as GraphQL objects).
+func (f *Fake) PlannerDay(offset int) []map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.initPlanner()
+	return append([]map[string]any(nil), f.planner[offset]...)
 }
 
 func sizedSuggestion(index int, text string, optional bool, amount float64, unit string, productID int, qty float64) map[string]any {

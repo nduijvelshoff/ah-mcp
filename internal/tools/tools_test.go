@@ -123,7 +123,7 @@ func list(v any) []any {
 var expectedTools = []string{
 	"ah_whoami", "ah_server_info",
 	"ah_search_products", "ah_get_product", "ah_search_stores", "ah_last_chance",
-	"ah_saved_recipes", "ah_search_recipes", "ah_get_recipe", "ah_recipe_products", "ah_meal_plan",
+	"ah_saved_recipes", "ah_search_recipes", "ah_get_recipe", "ah_recipe_products", "ah_meal_plan", "ah_plan_meal", "ah_unplan_meal",
 	"ah_bonus_offers", "ah_bonus_group", "ah_personal_bonus", "ah_bonus_for_habits", "ah_savings_summary",
 	"ah_get_shopping_list", "ah_add_to_shopping_list", "ah_remove_from_shopping_list", "ah_clear_shopping_list",
 	"ah_favorite_lists", "ah_set_favorite_list_items", "ah_plan_groceries",
@@ -135,13 +135,14 @@ var expectedTools = []string{
 // outsideText are the tools whose results can hold text from outside the
 // household and AH (own recipes imported from websites): openWorldHint true.
 var outsideText = map[string]bool{"ah_saved_recipes": true, "ah_get_recipe": true, "ah_recipe_products": true,
-	"ah_meal_plan": true, "ah_plan_groceries": true}
+	"ah_meal_plan": true, "ah_plan_meal": true, "ah_unplan_meal": true, "ah_plan_groceries": true}
 
-func TestRegistryIsExactlyThe37Tools(t *testing.T) {
+func TestRegistryIsExactlyThe39Tools(t *testing.T) {
 	h := newHarness(t)
 	var names []string
 	numeric := map[string]bool{"limit": true, "product_id": true, "quantity": true, "max_price": true, "days": true,
-		"max_orders": true, "order_id": true, "store_id": true, "min_purchases": true, "id": true, "servings": true}
+		"max_orders": true, "order_id": true, "store_id": true, "min_purchases": true, "id": true, "servings": true,
+		"recipe_id": true, "item_id": true}
 	arrays := map[string]bool{"items": true, "notes": true, "refs": true, "product_ids": true}
 	for _, st := range h.d.All() {
 		tool := st.Tool
@@ -173,7 +174,7 @@ func TestRegistryIsExactlyThe37Tools(t *testing.T) {
 	if fmt.Sprint(names) != fmt.Sprint(expectedTools) {
 		t.Fatalf("tools =\n%v\nwant\n%v", names, expectedTools)
 	}
-	for _, name := range []string{"ah_clear_shopping_list", "ah_clear_cart", "ah_update_cart_item", "ah_remove_from_shopping_list", "ah_checkout_confirm", "ah_revert_order", "ah_set_favorite_list_items"} {
+	for _, name := range []string{"ah_clear_shopping_list", "ah_clear_cart", "ah_update_cart_item", "ah_remove_from_shopping_list", "ah_checkout_confirm", "ah_revert_order", "ah_set_favorite_list_items", "ah_unplan_meal"} {
 		if !*h.tool(name).Annotations.DestructiveHint {
 			t.Errorf("%s must be marked destructive", name)
 		}
@@ -212,8 +213,7 @@ func TestOutOfScopeOperationsUnreachable(t *testing.T) {
 	forbidden := []string{"CheckShoppingListItem(", "choose-and-activate",
 		// Favourite lists are read and their items set, but no list is created, renamed, shared or deleted.
 		"favoriteListAddV2", "favoriteListChangeV2", "favoriteListDeleteV2", "favoriteListShareWith", "favoriteListUnshareWith",
-		// The week planner is read only (AH refuses planning through the API).
-		"recipeUpdateWeekPlannerItems", "ah_login", "ah_logout", "NewSSEServer", "NewStdioServer",
+		"ah_login", "ah_logout", "NewSSEServer", "NewStdioServer",
 		// No new orders, cancelling, slots or online payment (README: What it is / is not).
 		"orderCreate", "orderCancel", "cancelOrder", "subscriptionSetFixedDeliverySlot", "deliverySlotReserve", "IDEAL", "sddTokenId"}
 	for _, root := range []string{"../../internal", "../../cmd"} {
