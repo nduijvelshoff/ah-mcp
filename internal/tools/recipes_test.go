@@ -41,6 +41,29 @@ func TestSavedRecipesIncludeOwnRecipes(t *testing.T) {
 	}
 }
 
+// A category can still list a deleted own recipe: AH counts it but has no
+// recipe for its id. It is marked removed, not shown as a nameless
+// Allerhande recipe.
+func TestSavedRecipesMarkRemoved(t *testing.T) {
+	h := newHarness(t)
+	h.fake.DeadSavedRecipeID = 10538877
+	v := h.ok("ah_saved_recipes", nil)
+	var dead map[string]any
+	for _, c := range list(v["categories"]) {
+		for _, r := range list(c.(map[string]any)["recipes"]) {
+			rm := r.(map[string]any)
+			if rm["id"] == 10538877.0 {
+				dead = rm
+			} else if rm["removed"] != nil {
+				t.Fatalf("live recipe marked removed: %v", rm)
+			}
+		}
+	}
+	if dead == nil || dead["removed"] != true || dead["title"] != nil {
+		t.Fatalf("dead entry = %v", dead)
+	}
+}
+
 func TestSearchRecipes(t *testing.T) {
 	h := newHarness(t)
 	v := h.ok("ah_search_recipes", map[string]any{"query": "boerenkool", "limit": 5})
