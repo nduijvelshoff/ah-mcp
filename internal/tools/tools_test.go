@@ -135,7 +135,7 @@ var expectedTools = []string{
 // outsideText are the tools whose results can hold text from outside the
 // household and AH (own recipes imported from websites): openWorldHint true.
 var outsideText = map[string]bool{"ah_saved_recipes": true, "ah_get_recipe": true, "ah_recipe_products": true,
-	"ah_save_own_recipe": true, "ah_meal_plan": true, "ah_plan_meal": true, "ah_unplan_meal": true, "ah_plan_groceries": true}
+	"ah_save_own_recipe": true, "ah_set_own_recipe_photo": true, "ah_meal_plan": true, "ah_plan_meal": true, "ah_unplan_meal": true, "ah_plan_groceries": true}
 
 func TestRegistryIsExactlyThe41Tools(t *testing.T) {
 	h := newHarness(t)

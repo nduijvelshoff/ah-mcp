@@ -19,7 +19,7 @@ import (
 const (
 	maxPhotoBytes  = 10 << 20
 	maxPhotoSide   = 8000
-	maxPhotoPixels = 50_000_000
+	maxPhotoPixels = 25_000_000
 	photoQuality   = 90
 )
 
@@ -40,9 +40,10 @@ func cropParam(name, desc string) mcp.ToolOption {
 func (d *Deps) setOwnRecipePhotoTool() server.ServerTool {
 	tool := mcp.NewTool("ah_set_own_recipe_photo",
 		mcp.WithDescription("Set the photo of an own recipe (\"Eigen recept\", e.g. one just saved with ah_save_own_recipe) from a photo in the chat. "+
-			"photo is the image as base64 (JPEG or PNG, at most 10 MB); it is sent to AH as a JPEG. When the photo is a cookbook page, "+
-			"crop it to the picture of the dish with crop_left, crop_top, crop_width and crop_height (fractions 0 to 1 of the photo's width "+
-			"and height, all four or none). When the page has no picture of the dish, do not upload the page: ask the user for a photo of "+
+			"photo is the image as base64 (JPEG or PNG, at most 10 MB and 25 megapixels; HEIC is not accepted, send it as JPEG); it is "+
+			"turned upright by its EXIF orientation and sent to AH as a JPEG without EXIF. When the photo is a cookbook page, "+
+			"crop it to the picture of the dish with crop_left, crop_top, crop_width and crop_height (fractions 0 to 1 of the upright "+
+			"photo's width and height, all four or none). When the page has no picture of the dish, do not upload the page: ask the user for a photo of "+
 			"the dish instead. Only own recipes; Allerhande recipes are refused. A recipe that already has a photo needs confirm=\"yes\" "+
 			"to replace it (without it: confirm_required with a preview)."),
 		mcp.WithInteger("recipe_id", mcp.Required(), mcp.Description("The own recipe's id (kind own, from ah_saved_recipes or ah_save_own_recipe).")),
@@ -58,7 +59,7 @@ func (d *Deps) setOwnRecipePhotoTool() server.ServerTool {
 			ReadOnlyHint:    mcp.ToBoolPtr(false),
 			DestructiveHint: mcp.ToBoolPtr(true), // it may replace a photo
 			IdempotentHint:  mcp.ToBoolPtr(false),
-			OpenWorldHint:   mcp.ToBoolPtr(false),
+			OpenWorldHint:   mcp.ToBoolPtr(true), // the result echoes the own recipe's title, which may be imported text
 		}),
 	)
 	return server.ServerTool{Tool: tool, Handler: func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {

@@ -125,7 +125,8 @@ func (f *Factory) UploadOwnRecipePhoto(ctx context.Context, s session.Session, m
 }
 
 // bodySwap sends every request with its own body and content type, and
-// records the last status.
+// records the last status. A redirect would re-send the whole body to the
+// new location (no redirect has been seen from AH on this upload).
 type bodySwap struct {
 	base        http.RoundTripper
 	body        []byte

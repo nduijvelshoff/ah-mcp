@@ -501,7 +501,7 @@ are HTTP 401/403.
 
 `openWorldHint` is false for tools that only touch the account and AH's own
 catalogue. It is true ("outside text" below) for the tools that can return
-an own recipe (four recipe tools, `ah_meal_plan`, `ah_plan_groceries`), because an own recipe may be imported from any
+an own recipe (four recipe tools, `ah_meal_plan`, `ah_plan_groceries`) or its title (`ah_set_own_recipe_photo`), because an own recipe may be imported from any
 website. A client that holds back changes after outside text (De Assistent
 does) then asks before changing anything; adding stays possible where it allows
 free additions.
@@ -517,7 +517,7 @@ free additions.
 | `ah_saved_recipes` | read, outside text | Recipes saved in the app (the heart) per category, own recipes ("Eigen recept") included: `kind` (`own`/`allerhande`), `id`, title, servings, minutes; `query?` filters titles. |
 | `ah_search_recipes` | read | Allerhande search: `query`, `limit`. |
 | `ah_save_own_recipe` | write, outside text | Saves an own recipe ("Eigen recept"): `title`, `ingredients`, `steps`, `servings?`, `minutes?`, `description?`, `source_url?` (https), `category?` (name or id). A new recipe with an own recipe's title is refused; `recipe_id` replaces that recipe's text and needs `confirm="yes"`. The photo is set with `ah_set_own_recipe_photo`. Destructive only with `recipe_id`. |
-| `ah_set_own_recipe_photo` | destructive | Sets the photo of an own recipe: `recipe_id`, `photo` (base64 JPEG or PNG, at most 10 MB and 8000 px a side; schema `contentEncoding: base64`, `contentMediaType: image/*`), optional crop `crop_left`, `crop_top`, `crop_width`, `crop_height` (fractions 0-1, all four or none). Sent to AH as a JPEG (quality 90). A recipe that already has a photo needs `confirm="yes"`. Allerhande recipes are refused. Re-reads the recipe's images. |
+| `ah_set_own_recipe_photo` | destructive, outside text | Sets the photo of an own recipe: `recipe_id`, `photo` (base64 JPEG or PNG, at most 10 MB, 8000 px a side and 25 megapixels; no HEIC; schema `contentEncoding: base64`, `contentMediaType: image/*`), optional crop `crop_left`, `crop_top`, `crop_width`, `crop_height` (fractions 0-1 of the upright photo, all four or none). A JPEG is turned upright by its EXIF orientation first. Sent to AH as a JPEG (quality 90) without EXIF. A recipe that already has a photo needs `confirm="yes"`. Allerhande recipes are refused. Re-reads the recipe's images. |
 | `ah_get_recipe` | read, outside text | One recipe (`id`, `kind`): servings, minutes, ingredients as text, steps, source site of an own recipe. |
 | `ah_meal_plan` | read, outside text | The week planner (*Mijn maaltijdplanner*) per day, `from?`/`to?` (default a week from today, at most 14 days), `include_empty_days?`: entries with their `id`, recipes (`recipe_kind`, `recipe_id`), products and notes; `incomplete` when AH failed on entries. |
 | `ah_plan_meal` | write, outside text | Puts one thing on a planner day: `date` plus `recipe_kind`+`recipe_id`, `product_id` or `text` (a note). Keeps what is on the day; the same entry twice is not added. Re-reads the day. |
