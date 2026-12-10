@@ -610,7 +610,8 @@ keeps a quantity set on an item, and the list keeps its order), and
   The tools now keep AH's partial data, fall back to a smaller query, try
   the other kind when one fails, and return the ingredients as text when AH
   suggests no products. The log names the failing GraphQL paths and the list
-  item types AH uses; which type marks an own recipe is still unknown.
+  item types AH uses. On 2026-12-10 the list types were seen: "O" is an own
+  recipe, "A" an Allerhande one (AH summarises own recipes as well).
 - **Product card** (`ah_get_product`, `internal/ah/products.go` `GetProduct`):
   on 2026-12-10 AH answered 404 on `/mobile-services/product/detail/v4/fir/{id}`
   for every product, also with an anonymous token; GraphQL `product(id:)`

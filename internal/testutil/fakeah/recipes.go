@@ -18,16 +18,19 @@ const (
 
 func savedRecipes(ownType string) []any {
 	if ownType == "" {
-		ownType = "MEMBER_RECIPE"
+		ownType = "O" // as AH did on 2026-12-10; "A" is Allerhande
 	}
 	return []any{
 		map[string]any{"id": 1, "name": "Favorieten", "isDefault": true,
 			"list": []any{
 				map[string]any{"id": OwnRecipeID, "type": ownType},
-				map[string]any{"id": AllerhandeRecipeID, "type": "RECIPE"},
+				map[string]any{"id": AllerhandeRecipeID, "type": "A"},
 			},
+			// AH summarises own recipes here too, as if they were Allerhande.
 			"recipes": []any{map[string]any{"id": AllerhandeRecipeID, "title": "Stamppot boerenkool",
-				"time": map[string]any{"cook": 30, "oven": 0, "wait": 0}, "serving": map[string]any{"number": 4}}},
+				"time": map[string]any{"cook": 30, "oven": 0, "wait": 0}, "serving": map[string]any{"number": 4}},
+				map[string]any{"id": OwnRecipeID, "title": "Rode kool-ovenschotel",
+					"time": map[string]any{"cook": 15, "oven": 0, "wait": 0}, "serving": map[string]any{"number": 4}}},
 		},
 		map[string]any{"id": 2, "name": "Toetjes", "isDefault": false, "list": []any{}, "recipes": []any{}},
 	}

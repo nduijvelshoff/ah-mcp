@@ -167,6 +167,7 @@ func SavedRecipes(ctx context.Context, c GraphQLDoer) ([]RecipeCategory, []strin
 	}
 	var types []string
 	seenType := map[string]bool{}
+	unsure := map[int]bool{}
 	out := make([]RecipeCategory, 0, len(resp.Categories))
 	for _, cat := range resp.Categories {
 		summaries := map[int]RecipeRef{}
@@ -180,18 +181,21 @@ func SavedRecipes(ctx context.Context, c GraphQLDoer) ([]RecipeCategory, []strin
 				seenType[it.Type] = true
 				types = append(types, it.Type)
 			}
+			listed[it.ID] = true
 			if isOwnRecipeType(it.Type) {
 				rc.Recipes = append(rc.Recipes, RecipeRef{Kind: RecipeOwn, ID: it.ID})
 				ask(it.ID)
 				continue
 			}
-			listed[it.ID] = true
-			if s, ok := summaries[it.ID]; ok && s.Title != "" {
-				rc.Recipes = append(rc.Recipes, s)
-			} else {
-				// Not an Allerhande recipe AH summarised: perhaps an own
-				// recipe under a type we do not know.
-				rc.Recipes = append(rc.Recipes, RecipeRef{Kind: RecipeAllerhande, ID: it.ID})
+			s, ok := summaries[it.ID]
+			if !ok || s.Title == "" {
+				s = RecipeRef{Kind: RecipeAllerhande, ID: it.ID}
+			}
+			rc.Recipes = append(rc.Recipes, s)
+			if strings.ToUpper(strings.TrimSpace(it.Type)) != "A" || s.Title == "" {
+				// A type we do not know, or no summary: AH summarises own
+				// recipes as well, so only the own-recipe lookup can tell.
+				unsure[it.ID] = true
 				ask(it.ID)
 			}
 		}
@@ -210,7 +214,7 @@ func SavedRecipes(ctx context.Context, c GraphQLDoer) ([]RecipeCategory, []strin
 	for i := range out {
 		for j := range out[i].Recipes {
 			r := &out[i].Recipes[j]
-			if t, ok := titles[r.ID]; ok && (r.Kind == RecipeOwn || r.Title == "") {
+			if t, ok := titles[r.ID]; ok && (r.Kind == RecipeOwn || r.Title == "" || unsure[r.ID]) {
 				*r = t
 			}
 		}
@@ -218,8 +222,11 @@ func SavedRecipes(ctx context.Context, c GraphQLDoer) ([]RecipeCategory, []strin
 	return out, types, nil
 }
 
+// isOwnRecipeType: AH marks list items "O" for an own recipe and "A" for
+// an Allerhande recipe (seen on a real account on 2026-12-10).
 func isOwnRecipeType(t string) bool {
-	return strings.Contains(strings.ToUpper(t), "MEMBER")
+	t = strings.ToUpper(strings.TrimSpace(t))
+	return t == "O" || strings.Contains(t, "MEMBER")
 }
 
 // ownRecipeTitles looks up the titles of own recipes in one request, one
