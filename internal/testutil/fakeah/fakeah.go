@@ -457,6 +457,10 @@ func (f *Fake) serveGraphQL(w http.ResponseWriter, r *http.Request) {
 	}
 	q := req.Query
 	switch {
+	case strings.Contains(q, "MCPGroceryProduct"):
+		f.op("product")
+		id, _ := req.Variables["id"].(float64)
+		writeJSON(w, 200, groceryProduct(int(id)))
 	case strings.Contains(q, "MCPMealPlan"):
 		f.op("meal_plan")
 		writeJSON(w, 200, f.mealPlan())

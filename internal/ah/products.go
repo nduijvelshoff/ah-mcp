@@ -15,6 +15,7 @@ package ah
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -220,4 +221,45 @@ func SearchNutriScore(ctx context.Context, c GraphQLDoer, id int, title string) 
 		}
 	}
 	return "", nil
+}
+
+// ErrProductUnknown: AH's GraphQL answered without the product. It redacts
+// the reason ("Subgraph errors redacted"), so an id it never sold and one it
+// no longer sells look the same.
+var ErrProductUnknown = errors.New("ah: product unknown")
+
+const groceryProductQuery = `query MCPGroceryProduct($id: Int!) {
+  product(id: $id) { id title salesUnitSize availability { isOrderable } }
+}`
+
+// GroceryProductByID looks up the title, unit size and orderability of one
+// product through GraphQL. One product per request: AH answers a request
+// with an unknown id among several with no data at all.
+//
+// Verified against the real API on 2026-12-10, when the REST product card
+// (/mobile-services/product/detail/v4/fir/{id}) answered 404 for every id.
+func GroceryProductByID(ctx context.Context, c GraphQLDoer, id int) (GroceryProduct, error) {
+	var resp struct {
+		Product *struct {
+			ID            int    `json:"id"`
+			Title         string `json:"title"`
+			SalesUnitSize string `json:"salesUnitSize"`
+			Availability  *struct {
+				IsOrderable bool `json:"isOrderable"`
+			} `json:"availability"`
+		} `json:"product"`
+	}
+	err := graphQLPartial(ctx, c, groceryProductQuery, map[string]any{"id": id}, &resp)
+	var ge *GraphQLError
+	switch {
+	case err != nil && !errors.As(err, &ge):
+		return GroceryProduct{}, fmt.Errorf("product %d: %w", id, err)
+	case resp.Product == nil:
+		return GroceryProduct{}, fmt.Errorf("product %d: %w", id, ErrProductUnknown)
+	}
+	p := GroceryProduct{ID: id, Title: plainText(resp.Product.Title), UnitSize: resp.Product.SalesUnitSize}
+	if resp.Product.Availability != nil {
+		p.Orderable = resp.Product.Availability.IsOrderable
+	}
+	return p, nil
 }

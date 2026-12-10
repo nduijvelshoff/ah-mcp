@@ -38,6 +38,17 @@ func productCard(id int) (map[string]any, bool) {
 		"currentPrice": 1.5, "availableOnline": true, "isOrderable": true}}, true
 }
 
+// groceryProduct answers MCPGroceryProduct like AH: an unknown id gives
+// null data and a redacted error.
+func groceryProduct(id int) map[string]any {
+	p, ok := catalogue[id]
+	if !ok {
+		return map[string]any{"data": nil, "errors": []any{map[string]any{"message": "Subgraph errors redacted", "path": []any{"product"}}}}
+	}
+	return map[string]any{"data": map[string]any{"product": map[string]any{"id": id, "title": p[0], "salesUnitSize": p[1],
+		"availability": map[string]any{"isOrderable": true}}}}
+}
+
 type favItem struct {
 	id        string
 	productID int

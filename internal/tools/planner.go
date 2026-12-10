@@ -5,8 +5,8 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"net/http"
 	"sort"
 	"strings"
 	"time"
@@ -121,11 +121,7 @@ func (d *Deps) mealPlanTool() server.ServerTool {
 // AH's catalogue, the same for everyone).
 func (d *Deps) groceryProduct(c *call, id int) (ah.GroceryProduct, error) {
 	return cache.GetOrLoad(d.Cache, cache.Global, fmt.Sprintf("grocery-product:%d", id), cache.TTLProduct, func() (ah.GroceryProduct, error) {
-		p, err := ah.GetProduct(c.ctx, c.c, id, false)
-		if err != nil {
-			return ah.GroceryProduct{}, err
-		}
-		return ah.GroceryProduct{ID: id, Title: p.Title, UnitSize: p.UnitSize, Orderable: p.IsOrderable}, nil
+		return ah.GroceryProductByID(c.ctx, c.c, id)
 	})
 }
 
@@ -142,8 +138,8 @@ func (d *Deps) groceryProducts(c *call, ids []int) (map[int]ah.GroceryProduct, e
 		switch {
 		case err == nil:
 			out[id] = p
-		case ah.StatusOf(err) == http.StatusNotFound:
-			out[id] = ah.GroceryProduct{ID: id, Title: fmt.Sprintf("product %d (no longer sold)", id)}
+		case errors.Is(err, ah.ErrProductUnknown):
+			out[id] = ah.GroceryProduct{ID: id, Title: fmt.Sprintf("product %d (not found at AH)", id)}
 		default:
 			return out, err
 		}
