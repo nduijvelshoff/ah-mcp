@@ -45,7 +45,8 @@ scripts/smoke.sh http://localhost:3000   # against a running instance
    cancelling, payment other than at delivery (also purchase-stamp booklets),
    the delivery address, deleting recipes, changing Allerhande recipes and
    managing recipe categories (saving an own recipe and putting it in an
-   existing category is in scope, through `ah_save_own_recipe`; planning a
+   existing category is in scope, through `ah_save_own_recipe`, and so is
+   setting its photo, through `ah_set_own_recipe_photo`; planning a
    recipe, product or note in the week planner too, through `ah_plan_meal`
    and `ah_unplan_meal`, which rewrite one whole day), Bonus Box activation, creating, renaming, sharing or deleting
    favourite lists (their items and quantities may be set), SSE/stdio,

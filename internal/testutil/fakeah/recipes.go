@@ -4,6 +4,13 @@
 package fakeah
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image"
+	"image/jpeg"
+	"io"
+	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
@@ -253,4 +260,114 @@ func (f *Fake) assignRecipe(vars map[string]any) map[string]any {
 		f.assigned[idOf(c)] = append(f.assigned[idOf(c)], map[string]any{"id": idOf(vars["recipeId"]), "type": "A"})
 	}
 	return map[string]any{"data": map[string]any{"recipeCollectionAssignRecipeToCategories": map[string]any{"status": "SUCCESS"}}}
+}
+
+// RecipePhoto is a photo uploaded to the fake: its size as decoded.
+type RecipePhoto struct{ Width, Height int }
+
+// SetRecipePhoto gives a recipe an image, as if one was added in the app.
+func (f *Fake) SetRecipePhoto(id int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.addImageLocked(id, 1200)
+}
+
+// RecipePhotos returns the photos uploaded through the API for a recipe.
+func (f *Fake) RecipePhotos(id int) []RecipePhoto {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]RecipePhoto(nil), f.uploads[id]...)
+}
+
+func (f *Fake) addImageLocked(id, width int) {
+	if f.images == nil {
+		f.images = map[int][]any{}
+	}
+	n := len(f.images[id]) + 1
+	f.images[id] = append(f.images[id], map[string]any{"url": fmt.Sprintf("https://static.ah.nl/fake/member-recipe/%d/%d.jpg", id, n), "width": width})
+}
+
+func (f *Fake) isOwnRecipe(id int) bool {
+	return id == OwnRecipeID || f.ownSaved(id) != nil
+}
+
+// memberRecipeImages answers recipeMemberRecipe(id) { id images { url width } }.
+func (f *Fake) memberRecipeImages(id int) map[string]any {
+	if !f.isOwnRecipe(id) {
+		return f.recipeAnswer("recipeMemberRecipe", nil)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	images := append([]any{}, f.images[id]...)
+	return map[string]any{"data": map[string]any{"recipeMemberRecipe": map[string]any{"id": id, "images": images}}}
+}
+
+var uploadPath = regexp.MustCompile(`^/v1/member-recipe/(\d+)/media/upload$`)
+
+// serveRecipeUpload mimics POST /v1/member-recipe/{id}/media/upload: one
+// multipart part "mediaFile" (a JPEG), the member id in the query, an empty
+// 200 answer, and a problem JSON without the part.
+func (f *Fake) serveRecipeUpload(w http.ResponseWriter, r *http.Request) {
+	f.op("recipe_upload")
+	m := uploadPath.FindStringSubmatch(r.URL.Path)
+	id, _ := strconv.Atoi(m[1])
+	problem := func(status int, detail string) {
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(map[string]any{"type": "about:blank", "title": http.StatusText(status), "status": status, "detail": detail})
+	}
+	if r.URL.Query().Get("memberId") != MemberID {
+		problem(http.StatusForbidden, "member mismatch")
+		return
+	}
+	if !strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") || r.Header.Get("x-client-name") != "appie-ios" {
+		problem(http.StatusUnsupportedMediaType, "Content-Type not supported")
+		return
+	}
+	mr, err := r.MultipartReader()
+	if err != nil {
+		problem(http.StatusBadRequest, "bad multipart")
+		return
+	}
+	var img image.Image
+	parts := 0
+	for {
+		part, err := mr.NextPart()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			problem(http.StatusBadRequest, "bad multipart")
+			return
+		}
+		parts++
+		if part.FormName() != "mediaFile" {
+			continue
+		}
+		if part.FileName() != "mediaFile.jpg" || part.Header.Get("Content-Type") != "image/jpeg" {
+			problem(http.StatusBadRequest, "bad part")
+			return
+		}
+		if img, err = jpeg.Decode(io.LimitReader(part, 20<<20)); err != nil {
+			problem(http.StatusBadRequest, "not a JPEG")
+			return
+		}
+	}
+	if img == nil || parts != 1 {
+		problem(http.StatusBadRequest, "Required part 'mediaFile' is not present.")
+		return
+	}
+	if !f.isOwnRecipe(id) {
+		problem(http.StatusNotFound, "recipe not found")
+		return
+	}
+	f.mu.Lock()
+	if f.uploads == nil {
+		f.uploads = map[int][]RecipePhoto{}
+	}
+	b := img.Bounds()
+	f.uploads[id] = append(f.uploads[id], RecipePhoto{Width: b.Dx(), Height: b.Dy()})
+	f.addImageLocked(id, b.Dx())
+	f.mu.Unlock()
+	w.WriteHeader(http.StatusOK)
 }

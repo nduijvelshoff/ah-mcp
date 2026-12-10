@@ -32,6 +32,17 @@ func FirstNonNil[T any](ps ...*T) *T {
 	return nil
 }
 
+// CountNonNil returns how many of ps are not nil.
+func CountNonNil[T any](ps ...*T) int {
+	n := 0
+	for _, p := range ps {
+		if p != nil {
+			n++
+		}
+	}
+	return n
+}
+
 // UniqueNonEmpty returns the trimmed, non-empty strings of xs in order,
 // without duplicates (nil if none remain).
 func UniqueNonEmpty(xs ...string) []string {

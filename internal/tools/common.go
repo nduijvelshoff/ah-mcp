@@ -1,4 +1,4 @@
-// Package tools implements the 40 ah-mcp MCP tools. register.go lists them.
+// Package tools implements the 41 ah-mcp MCP tools. register.go lists them.
 package tools
 
 import (

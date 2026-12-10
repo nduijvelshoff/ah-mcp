@@ -37,7 +37,8 @@ account behind a static token. Agents can then:
 > - the login proxy rewrites AH's `appie://` redirect in every header and body
 >   form AH sends;
 > - recipes: `ah_saved_recipes`, `ah_search_recipes`, `ah_get_recipe` and
->   `ah_recipe_products`, and saving own recipes with `ah_save_own_recipe`
+>   `ah_recipe_products`, saving own recipes with `ah_save_own_recipe` and
+>   setting their photo with `ah_set_own_recipe_photo`
 >   ([Tool catalogue](#tool-catalogue));
 > - [Week planner and favourite lists](#week-planner-and-favourite-lists):
 >   `ah_meal_plan`, `ah_plan_meal`, `ah_unplan_meal`, `ah_favorite_lists`,
@@ -84,7 +85,7 @@ mode keeps two files: the AH sign-in and the bearer token).
 
 ## What it is / is not
 
-**It is** an MCP server with 40 tools and an in-house OAuth 2.1 authorization
+**It is** an MCP server with 41 tools and an in-house OAuth 2.1 authorization
 server (with an Albert Heijn login proxy), or in account mode one shared AH
 account, and nothing else: one binary, one port.
 
@@ -105,11 +106,11 @@ Out of scope, by design:
 - any payment other than at delivery: no iDEAL, cards, direct debit or gift
   cards, and no buying of purchase-stamp booklets (koopzegelboekjes);
 - reading or changing the delivery address;
-- deleting or rating recipes, changing Allerhande recipes, photos of own
-  recipes, and creating, renaming or deleting recipe categories (saving an
-  own recipe and putting it in a category is in scope, with
-  `ah_save_own_recipe`; so is planning recipes, products and notes in the
-  week planner);
+- deleting or rating recipes, changing Allerhande recipes, and creating,
+  renaming or deleting recipe categories (saving an own recipe and putting it
+  in a category is in scope, with `ah_save_own_recipe`, and so is setting its
+  photo, with `ah_set_own_recipe_photo`; so is planning recipes, products and
+  notes in the week planner);
 - activating personal bonus (Bonus Box) offers — they are listed read-only;
 - product comparison or web reviews (agents do that themselves);
 - creating, renaming, sharing or deleting favourite lists (their items and
@@ -503,7 +504,8 @@ free additions.
 | `ah_last_chance` | read | Last-chance markdowns in a store: `store_id` or `postal_code` (first store AH returns for it). |
 | `ah_saved_recipes` | read, outside text | Recipes saved in the app (the heart) per category, own recipes ("Eigen recept") included: `kind` (`own`/`allerhande`), `id`, title, servings, minutes; `query?` filters titles. |
 | `ah_search_recipes` | read | Allerhande search: `query`, `limit`. |
-| `ah_save_own_recipe` | write, outside text | Saves an own recipe ("Eigen recept"): `title`, `ingredients`, `steps`, `servings?`, `minutes?`, `description?`, `source_url?` (https), `category?` (name or id). A new recipe with an own recipe's title is refused; `recipe_id` replaces that recipe's text and needs `confirm="yes"`. No photo (add it in the app). Destructive only with `recipe_id`. |
+| `ah_save_own_recipe` | write, outside text | Saves an own recipe ("Eigen recept"): `title`, `ingredients`, `steps`, `servings?`, `minutes?`, `description?`, `source_url?` (https), `category?` (name or id). A new recipe with an own recipe's title is refused; `recipe_id` replaces that recipe's text and needs `confirm="yes"`. The photo is set with `ah_set_own_recipe_photo`. Destructive only with `recipe_id`. |
+| `ah_set_own_recipe_photo` | destructive | Sets the photo of an own recipe: `recipe_id`, `photo` (base64 JPEG or PNG, at most 10 MB and 8000 px a side; schema `contentEncoding: base64`, `contentMediaType: image/*`), optional crop `crop_left`, `crop_top`, `crop_width`, `crop_height` (fractions 0-1, all four or none). Sent to AH as a JPEG (quality 90). A recipe that already has a photo needs `confirm="yes"`. Allerhande recipes are refused. Re-reads the recipe's images. |
 | `ah_get_recipe` | read, outside text | One recipe (`id`, `kind`): servings, minutes, ingredients as text, steps, source site of an own recipe. |
 | `ah_meal_plan` | read, outside text | The week planner (*Mijn maaltijdplanner*) per day, `from?`/`to?` (default a week from today, at most 14 days), `include_empty_days?`: entries with their `id`, recipes (`recipe_kind`, `recipe_id`), products and notes; `incomplete` when AH failed on entries. |
 | `ah_plan_meal` | write, outside text | Puts one thing on a planner day: `date` plus `recipe_kind`+`recipe_id`, `product_id` or `text` (a note). Keeps what is on the day; the same entry twice is not added. Re-reads the day. |
@@ -621,6 +623,10 @@ keeps a quantity set on an item, and the list keeps its order), and
   category as "O" by itself; putting it in another category lists it there
   as "A" (the assign call takes no kind), which the app shows correctly.
   The tools treat a recipe as own in every category once one lists it "O".
+  The photo upload (`ah_set_own_recipe_photo`, `internal/ah/recipe_photo.go`)
+  was proven by hand on 2026-12-10 (multipart part `mediaFile`, member id in
+  the query, empty 200), but the tool has not yet run on a real account, and
+  whether a second upload replaces the photo or adds one is not known.
 - **Product card** (`ah_get_product`, `internal/ah/products.go` `GetProduct`):
   on 2026-12-10 AH answered 404 on `/mobile-services/product/detail/v4/fir/{id}`
   for every product, also with an anonymous token; GraphQL `product(id:)`

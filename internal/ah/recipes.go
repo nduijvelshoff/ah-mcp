@@ -613,7 +613,7 @@ func RecipeProducts(ctx context.Context, c GraphQLDoer, kind RecipeKind, id, ser
 // one) and returns it with its id; title and description are required
 // (description may be empty). AH puts a new own recipe in the default
 // category ("Mijn Favorieten") by itself, as list type "O". There is no
-// field for a photo: it is added in the app.
+// field for a photo: it is uploaded separately (recipe_photo.go).
 // recipeCollectionAssignRecipeToCategories adds a recipe to categories, but
 // takes no kind and lists it as type "A" there; the app showed it correctly
 // all the same. Errors carry the member id, so they are never passed on.

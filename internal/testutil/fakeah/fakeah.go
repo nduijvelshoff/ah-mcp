@@ -124,6 +124,10 @@ type Fake struct {
 	// list items added to categories, by category id.
 	savedOwn map[int]map[string]any
 	assigned map[int][]any
+	// images are the images of own recipes, by id; uploads the photos
+	// uploaded through the API.
+	images  map[int][]any
+	uploads map[int][]RecipePhoto
 }
 
 // New starts a fake AH server, closed when t ends.
@@ -379,6 +383,8 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, dated(fixture("order_details.json")))
 	case p == "/mobile-services/shoppinglist/v2/items" && r.Method == http.MethodPatch:
 		f.serveNotesPatch(w, r)
+	case uploadPath.MatchString(p) && r.Method == http.MethodPost:
+		f.serveRecipeUpload(w, r)
 	default:
 		writeJSON(w, 404, map[string]string{"message": "no such fake endpoint " + p})
 	}
@@ -499,6 +505,13 @@ func (f *Fake) serveGraphQL(w http.ResponseWriter, r *http.Request) {
 	case strings.Contains(q, "MCPSavedRecipes"):
 		f.op("recipes_saved")
 		writeJSON(w, 200, map[string]any{"data": map[string]any{"recipeCollectionCategories": f.savedRecipes()}})
+	case strings.Contains(q, "MCPMemberID"):
+		f.op("member_id")
+		id, _ := strconv.Atoi(MemberID)
+		writeJSON(w, 200, map[string]any{"data": map[string]any{"member": map[string]any{"id": id}}})
+	case strings.Contains(q, "MCPMemberRecipeImages("):
+		f.op("recipes_images")
+		writeJSON(w, 200, f.memberRecipeImages(idOf(req.Variables["id"])))
 	case strings.Contains(q, "MCPMemberRecipeTitles"):
 		f.op("recipes_titles")
 		writeJSON(w, 200, f.memberRecipeTitles(q))

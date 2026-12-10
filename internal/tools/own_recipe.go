@@ -26,7 +26,7 @@ const (
 )
 
 const ownRecipeNote = "Own recipes are saved in the AH app's \"Mijn recepten\" (AH also puts a new one in its default category). " +
-	"A photo cannot be added here: the user adds one in the app. To plan it, use ah_plan_meal with recipe_kind own."
+	"Set its photo with ah_set_own_recipe_photo. To plan it, use ah_plan_meal with recipe_kind own."
 
 func cleanLines(in []string, maxLen int) ([]string, bool) {
 	out := []string{}

@@ -161,6 +161,18 @@ func TestFirstNonNil(t *testing.T) {
 	}
 }
 
+func TestCountNonNil(t *testing.T) {
+	a, b := 1, 2
+	for _, tc := range []struct {
+		in   []*int
+		want int
+	}{{nil, 0}, {[]*int{nil, nil}, 0}, {[]*int{&a, nil, &b}, 2}} {
+		if got := CountNonNil(tc.in...); got != tc.want {
+			t.Errorf("CountNonNil(%v) = %d, want %d", tc.in, got, tc.want)
+		}
+	}
+}
+
 func TestSortedIntersection(t *testing.T) {
 	got := SortedIntersection(map[string]bool{"UOVO": true, "LASAGNE": true, "X": true}, map[string]bool{"LASAGNE": true, "UOVO": true, "Y": true})
 	if !reflect.DeepEqual(got, []string{"LASAGNE", "UOVO"}) {

@@ -59,7 +59,8 @@ const defaultInstructions = "Albert Heijn (Dutch supermarket) tools. Key facts: 
 	"find a recipe with ah_saved_recipes or ah_search_recipes, then ah_recipe_products gives a product per ingredient to add with ah_add_to_shopping_list; " +
 	"Allerhande recipes are read only, own recipes (\"Eigen recept\") are written with ah_save_own_recipe: from a photo (e.g. a cookbook page) write out title, ingredients with amounts, " +
 	"steps short and in your own words (never the book's sentences), servings and minutes, show that whole recipe and save it with category \"Eigen recepten\" only after the user agrees; " +
-	"if it already exists (same title in ah_saved_recipes, or the tool refuses and returns its id), say so and offer both: plan it, or replace its text (recipe_id with confirm=\"yes\"); a photo can only be added in the AH app; " +
+	"if it already exists (same title in ah_saved_recipes, or the tool refuses and returns its id), say so and offer both: plan it, or replace its text (recipe_id with confirm=\"yes\"); " +
+	"after saving one from a photo, in the same yes, add the dish crop with ah_set_own_recipe_photo (no picture of the dish on the page: ask for one; replacing an existing photo needs confirm=\"yes\"); " +
 	"after saving, suggest a day and on a yes call ah_plan_meal with recipe_kind own and the id; " +
 	"destructive tools need confirm=\"yes\" after showing the user a preview; personal Bonus Box offers are read-only. Prices are in EUR."
 

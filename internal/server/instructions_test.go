@@ -12,7 +12,8 @@ import (
 // recipes read only, or a client refuses to save one.
 func TestDefaultInstructionsOwnRecipes(t *testing.T) {
 	for _, want := range []string{"ah_save_own_recipe", "\"Eigen recepten\"", "only after the user agrees",
-		"confirm=\"yes\"", "AH app", "never the book's sentences", "offer both", "ah_plan_meal with recipe_kind own", "Allerhande recipes are read only"} {
+		"confirm=\"yes\"", "AH app", "never the book's sentences", "offer both", "ah_plan_meal with recipe_kind own", "Allerhande recipes are read only",
+		"ah_set_own_recipe_photo", "dish crop"} {
 		if !strings.Contains(defaultInstructions, want) {
 			t.Errorf("instructions lack %q", want)
 		}
@@ -20,6 +21,9 @@ func TestDefaultInstructionsOwnRecipes(t *testing.T) {
 	if strings.Contains(defaultInstructions, "own \\\"Eigen recept\\\" and Allerhande) are read only") ||
 		strings.Contains(defaultInstructions, "and Allerhande) are read only") {
 		t.Error("instructions still call own recipes read only")
+	}
+	if strings.Contains(defaultInstructions, "photo can only be added") {
+		t.Error("instructions still say a photo can only be added in the app")
 	}
 	// De Assistent puts at most 2000 characters of a server's instructions in its prompt.
 	if n := len([]rune(defaultInstructions)); n > 2000 {
