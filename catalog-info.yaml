@@ -1,0 +1,34 @@
+# Backstage catalog descriptor: what this repository is and how it relates to the rest.
+# Keep it up to date in the same pull request as a change to its dependencies, APIs or resources.
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: ah-mcp
+  description: "Albert Heijn MCP server (fork of fedorov-xyz/ah-mcp): products, basket, order paid at delivery. Runs in account mode on the Mac mini."
+  tags:
+    - go
+    - mcp
+  annotations:
+    github.com/project-slug: nduijvelshoff/ah-mcp
+spec:
+  type: service
+  lifecycle: production
+  owner: "user:nick"
+  system: de-assistent
+  providesApis:
+    - ah-mcp
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+  name: ah-mcp
+  description: MCP tools of ah-mcp.
+  annotations:
+    github.com/project-slug: nduijvelshoff/ah-mcp
+spec:
+  type: mcp
+  lifecycle: production
+  owner: "user:nick"
+  system: de-assistent
+  definition:
+    $text: ./README.md
