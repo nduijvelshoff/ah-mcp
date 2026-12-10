@@ -50,6 +50,10 @@ type RecipeRef struct {
 	Title    string     `json:"title,omitempty"`
 	Servings int        `json:"servings,omitempty"`
 	Minutes  int        `json:"minutes,omitempty"`
+	// Removed: the category still lists this id, but AH answered that no
+	// recipe has it any more (an own recipe deleted in the app). AH counts
+	// it in the category but the app does not show it.
+	Removed bool `json:"removed,omitempty"`
 }
 
 // RecipeCategory is a category of the member's recipe collection.
@@ -228,7 +232,7 @@ func SavedRecipes(ctx context.Context, c GraphQLDoer) ([]RecipeCategory, []strin
 			}
 		}
 	}
-	titles, err := ownRecipeTitles(ctx, c, lookup)
+	titles, gone, err := ownRecipeTitles(ctx, c, lookup)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -237,6 +241,8 @@ func SavedRecipes(ctx context.Context, c GraphQLDoer) ([]RecipeCategory, []strin
 			r := &out[i].Recipes[j]
 			if t, ok := titles[r.ID]; ok && (r.Kind == RecipeOwn || r.Title == "" || unsure[r.ID]) {
 				*r = t
+			} else if r.Title == "" && gone[r.ID] {
+				r.Removed = true
 			}
 		}
 	}
@@ -252,10 +258,13 @@ func isOwnRecipeType(t string) bool {
 
 // ownRecipeTitles looks up the titles of own recipes in one request, one
 // aliased field per id (ids are integers, so the query cannot be injected).
-func ownRecipeTitles(ctx context.Context, c GraphQLDoer, ids []int) (map[int]RecipeRef, error) {
-	out := map[int]RecipeRef{}
+//
+// gone holds the ids whose own alias AH answered with an error and no data:
+// with no title from elsewhere, such an id is a recipe that no longer exists.
+func ownRecipeTitles(ctx context.Context, c GraphQLDoer, ids []int) (out map[int]RecipeRef, gone map[int]bool, err error) {
+	out, gone = map[int]RecipeRef{}, map[int]bool{}
 	if len(ids) == 0 {
-		return out, nil
+		return out, gone, nil
 	}
 	if len(ids) > maxOwnTitles {
 		ids = ids[:maxOwnTitles]
@@ -274,15 +283,27 @@ func ownRecipeTitles(ctx context.Context, c GraphQLDoer, ids []int) (map[int]Rec
 	}
 	// An id that is no own recipe may fail on its own alias: keep the rest.
 	var ge *GraphQLError
-	if err := graphQLPartial(ctx, c, b.String(), nil, &resp); err != nil && !errors.As(err, &ge) {
-		return nil, fmt.Errorf("own recipe titles: %w", err)
+	if err := graphQLPartial(ctx, c, b.String(), nil, &resp); err != nil {
+		if !errors.As(err, &ge) {
+			return nil, nil, fmt.Errorf("own recipe titles: %w", err)
+		}
+		failed := map[string]bool{}
+		for _, p := range ge.Paths {
+			failed[p] = true
+		}
+		for i, id := range ids {
+			alias := fmt.Sprintf("m%d", i)
+			if failed[alias] && resp[alias] == nil {
+				gone[id] = true
+			}
+		}
 	}
 	for _, r := range resp {
 		if r != nil && r.ID != 0 {
 			out[r.ID] = RecipeRef{Kind: RecipeOwn, ID: r.ID, Title: r.Title, Servings: r.Servings.number(), Minutes: r.Time.minutes()}
 		}
 	}
-	return out, nil
+	return out, gone, nil
 }
 
 const recipeSearchQuery = `query MCPRecipeSearch($query: RecipeSearchParams!) {

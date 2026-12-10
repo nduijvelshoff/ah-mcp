@@ -38,7 +38,8 @@ func (d *Deps) savedRecipesTool() server.ServerTool {
 	tool := mcp.NewTool("ah_saved_recipes",
 		mcp.WithDescription("List the recipes saved in the Albert Heijn app (the heart), per category, including own recipes (\"Eigen recept\", "+
 			"created in the app or imported from a website). Each recipe has kind, id and title. Use it to find a recipe the user calls \"my recipe\". "+
-			"Own recipe titles are written by the user or a website. "+recipeNote),
+			"An entry with removed: true is a recipe the category still lists but that no longer exists (deleted in the app); "+
+			"AH counts it, the app does not show it: never offer it. Own recipe titles are written by the user or a website. "+recipeNote),
 		mcp.WithString("query", mcp.Description("Only recipes whose title contains this text (case-insensitive).")),
 		readOnlyOutside("Albert Heijn: Saved Recipes"),
 	)

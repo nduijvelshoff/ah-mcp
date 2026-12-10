@@ -54,6 +54,10 @@ func (f *Fake) savedRecipes() []any {
 		cm := c.(map[string]any)
 		cm["list"] = append(cm["list"].([]any), f.assigned[idOf(cm["id"])]...)
 	}
+	if f.DeadSavedRecipeID != 0 {
+		toetjes := cats[1].(map[string]any)
+		toetjes["list"] = append(toetjes["list"].([]any), map[string]any{"id": f.DeadSavedRecipeID, "type": "A"})
+	}
 	return cats
 }
 
@@ -75,7 +79,7 @@ func (f *Fake) memberRecipeTitles(q string) map[string]any {
 			continue
 		}
 		data[m[1]] = nil
-		if failures {
+		if failures || (f.DeadSavedRecipeID != 0 && id == f.DeadSavedRecipeID) {
 			errs = append(errs, map[string]any{"message": "Subgraph errors redacted", "path": []any{m[1]}})
 		}
 	}

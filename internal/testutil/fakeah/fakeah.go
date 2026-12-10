@@ -84,6 +84,10 @@ type Fake struct {
 	// query (the small one works), for an id asked as the wrong kind, and for
 	// title aliases of ids that are no own recipe.
 	RecipeFailures bool
+	// DeadSavedRecipeID, when set, is listed in category "Toetjes" as "A"
+	// with no summary, and its title alias fails like a deleted own recipe
+	// did on AH on 2026-12-10.
+	DeadSavedRecipeID int
 	// MealPlanFailures makes one planner entry fail ("Subgraph errors redacted").
 	MealPlanFailures bool
 	// PlannerRefuses makes every planner write answer FAILED.
