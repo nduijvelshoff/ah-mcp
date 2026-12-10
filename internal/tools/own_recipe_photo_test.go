@@ -6,10 +6,12 @@ package tools
 import (
 	"bytes"
 	"encoding/base64"
+	"fmt"
 	"image"
 	"image/color"
 	"image/gif"
 	"image/png"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -69,6 +71,22 @@ func TestSetOwnRecipePhotoCropped(t *testing.T) {
 	}
 	if n := len(h.fake.RecipePhotos(id)); n != 2 {
 		t.Fatalf("uploads = %d", n)
+	}
+}
+
+// Each upload leaves one log line with the recipe id and outcome, and no
+// member id.
+func TestSetOwnRecipePhotoLogsUpload(t *testing.T) {
+	h := newHarness(t)
+	var buf strings.Builder
+	h.d.Logger = slog.New(slog.NewTextHandler(&buf, nil))
+	saved := h.ok("ah_save_own_recipe", quiche())
+	id := int(saved["recipe"].(map[string]any)["id"].(float64))
+	h.ok("ah_set_own_recipe_photo", map[string]any{"recipe_id": id, "photo": pngBase64(t, 20, 10)})
+	line := buf.String()
+	want := fmt.Sprintf(`msg="recipe photo uploaded" recipe_id=%d outcome=listed images_before=0 images_after=1`, id)
+	if !strings.Contains(line, want) || strings.Contains(line, fakeah.MemberID) {
+		t.Fatalf("log = %s", line)
 	}
 }
 
