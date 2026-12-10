@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"sort"
 	"strings"
 
@@ -78,6 +79,10 @@ type Recipe struct {
 type RecipeProduct struct {
 	Ingredient string `json:"ingredient"`
 	Optional   bool   `json:"optional,omitempty"`
+	// Amount and Unit are the ingredient's quantity as AH parsed it
+	// ("200", "ml"); 0 and "" when it has none ("peper en zout").
+	Amount float64 `json:"amount,omitempty"`
+	Unit   string  `json:"unit,omitempty"`
 	// Product is nil when AH suggests none for this ingredient.
 	Product *RecipeProductChoice `json:"product,omitempty"`
 }
@@ -163,6 +168,7 @@ func SavedRecipes(ctx context.Context, c GraphQLDoer) ([]RecipeCategory, []strin
 	}
 	var types []string
 	seenType := map[string]bool{}
+	unsure := map[int]bool{}
 	out := make([]RecipeCategory, 0, len(resp.Categories))
 	for _, cat := range resp.Categories {
 		summaries := map[int]RecipeRef{}
@@ -176,18 +182,24 @@ func SavedRecipes(ctx context.Context, c GraphQLDoer) ([]RecipeCategory, []strin
 				seenType[it.Type] = true
 				types = append(types, it.Type)
 			}
+			if listed[it.ID] {
+				continue // AH can list a recipe twice in one category
+			}
+			listed[it.ID] = true
 			if isOwnRecipeType(it.Type) {
 				rc.Recipes = append(rc.Recipes, RecipeRef{Kind: RecipeOwn, ID: it.ID})
 				ask(it.ID)
 				continue
 			}
-			listed[it.ID] = true
-			if s, ok := summaries[it.ID]; ok && s.Title != "" {
-				rc.Recipes = append(rc.Recipes, s)
-			} else {
-				// Not an Allerhande recipe AH summarised: perhaps an own
-				// recipe under a type we do not know.
-				rc.Recipes = append(rc.Recipes, RecipeRef{Kind: RecipeAllerhande, ID: it.ID})
+			s, ok := summaries[it.ID]
+			if !ok || s.Title == "" {
+				s = RecipeRef{Kind: RecipeAllerhande, ID: it.ID}
+			}
+			rc.Recipes = append(rc.Recipes, s)
+			if strings.ToUpper(strings.TrimSpace(it.Type)) != "A" || s.Title == "" {
+				// A type we do not know, or no summary: AH summarises own
+				// recipes as well, so only the own-recipe lookup can tell.
+				unsure[it.ID] = true
 				ask(it.ID)
 			}
 		}
@@ -199,6 +211,23 @@ func SavedRecipes(ctx context.Context, c GraphQLDoer) ([]RecipeCategory, []strin
 		}
 		out = append(out, rc)
 	}
+	// An own recipe added to a category through the API is listed there as
+	// "A"; it is still listed as "O" in the default category.
+	own := map[int]bool{}
+	for _, cat := range resp.Categories {
+		for _, it := range cat.List {
+			if isOwnRecipeType(it.Type) {
+				own[it.ID] = true
+			}
+		}
+	}
+	for i := range out {
+		for j := range out[i].Recipes {
+			if r := &out[i].Recipes[j]; own[r.ID] {
+				r.Kind = RecipeOwn
+			}
+		}
+	}
 	titles, err := ownRecipeTitles(ctx, c, lookup)
 	if err != nil {
 		return nil, nil, err
@@ -206,7 +235,7 @@ func SavedRecipes(ctx context.Context, c GraphQLDoer) ([]RecipeCategory, []strin
 	for i := range out {
 		for j := range out[i].Recipes {
 			r := &out[i].Recipes[j]
-			if t, ok := titles[r.ID]; ok && (r.Kind == RecipeOwn || r.Title == "") {
+			if t, ok := titles[r.ID]; ok && (r.Kind == RecipeOwn || r.Title == "" || unsure[r.ID]) {
 				*r = t
 			}
 		}
@@ -214,8 +243,11 @@ func SavedRecipes(ctx context.Context, c GraphQLDoer) ([]RecipeCategory, []strin
 	return out, types, nil
 }
 
+// isOwnRecipeType: AH marks list items "O" for an own recipe and "A" for
+// an Allerhande recipe (seen on a real account on 2026-12-10).
 func isOwnRecipeType(t string) bool {
-	return strings.Contains(strings.ToUpper(t), "MEMBER")
+	t = strings.ToUpper(strings.TrimSpace(t))
+	return t == "O" || strings.Contains(t, "MEMBER")
 }
 
 // ownRecipeTitles looks up the titles of own recipes in one request, one
@@ -554,6 +586,9 @@ func RecipeProducts(ctx context.Context, c GraphQLDoer, kind RecipeKind, id, ser
 		rp := RecipeProduct{Optional: s.Optional}
 		if in := s.Ingredient; in != nil {
 			rp.Ingredient = strings.TrimSpace(util.Or(util.Or(strings.TrimSpace(in.CompleteText), strings.TrimSpace(in.RawIngredientText)), in.Name))
+			if in.QuantityFloat > 0 {
+				rp.Amount, rp.Unit = in.QuantityFloat, strings.TrimSpace(in.QuantityUnit)
+			}
 		}
 		if ps := s.ProductSuggestion; ps != nil && ps.Product != nil && ps.Product.ID != 0 {
 			p := ps.Product
@@ -571,4 +606,97 @@ func RecipeProducts(ctx context.Context, c GraphQLDoer, kind RecipeKind, id, ser
 		out = append(out, rp)
 	}
 	return out, nil
+}
+
+// Writing own recipes, verified against the real API on 2026-12-10:
+// recipeSaveMemberRecipe creates an own recipe (or, with its id, replaces
+// one) and returns it with its id; title and description are required
+// (description may be empty). AH puts a new own recipe in the default
+// category ("Mijn Favorieten") by itself, as list type "O". There is no
+// field for a photo: it is uploaded separately (recipe_photo.go).
+// recipeCollectionAssignRecipeToCategories adds a recipe to categories, but
+// takes no kind and lists it as type "A" there; the app showed it correctly
+// all the same. Errors carry the member id, so they are never passed on.
+
+// OwnRecipeInput is what an own recipe holds.
+type OwnRecipeInput struct {
+	ID          int // 0 for a new recipe
+	Title       string
+	Description string
+	Ingredients []string
+	Steps       []string
+	Servings    int
+	Minutes     int
+	SourceURL   string
+}
+
+// ErrRecipeRefused: AH answered FAILED.
+var ErrRecipeRefused = errors.New("ah: Albert Heijn refused the recipe change")
+
+const saveOwnRecipeMutation = `mutation MCPSaveOwnRecipe($recipe: MemberRecipeInput!) {
+  recipeSaveMemberRecipe(memberRecipe: $recipe) { status result { id } }
+}`
+
+const assignRecipeMutation = `mutation MCPAssignRecipe($recipeId: Int!, $categoryIds: [Int!]!) {
+  recipeCollectionAssignRecipeToCategories(recipeId: $recipeId, categoryIds: $categoryIds) { status }
+}`
+
+// SaveOwnRecipe creates (or with in.ID replaces) an own recipe and returns
+// its id.
+func SaveOwnRecipe(ctx context.Context, c GraphQLDoer, in OwnRecipeInput) (int, error) {
+	r := map[string]any{
+		"title":            in.Title,
+		"description":      in.Description,
+		"ingredients":      in.Ingredients,
+		"preparationSteps": in.Steps,
+		"author":           map[string]any{"origin": map[string]any{"type": "MEMBER_CREATED"}},
+	}
+	if in.ID > 0 {
+		r["id"] = in.ID
+	}
+	if in.Servings > 0 {
+		r["servingsNumber"] = in.Servings
+	}
+	if in.Minutes > 0 {
+		r["cookTime"] = in.Minutes
+	}
+	if in.SourceURL != "" {
+		src := map[string]any{"url": in.SourceURL}
+		if u, err := url.Parse(in.SourceURL); err == nil && u.Hostname() != "" {
+			src["hostName"] = u.Hostname()
+		}
+		r["source"] = src
+	}
+	var resp struct {
+		Result *struct {
+			Status string `json:"status"`
+			Result *struct {
+				ID int `json:"id"`
+			} `json:"result"`
+		} `json:"recipeSaveMemberRecipe"`
+	}
+	if err := c.DoGraphQL(ctx, saveOwnRecipeMutation, map[string]any{"recipe": r}, &resp); err != nil {
+		return 0, fmt.Errorf("save own recipe: %w", err)
+	}
+	if resp.Result == nil || resp.Result.Status != "SUCCESS" || resp.Result.Result == nil || resp.Result.Result.ID == 0 {
+		return 0, ErrRecipeRefused
+	}
+	return resp.Result.Result.ID, nil
+}
+
+// AssignRecipeToCategories adds a recipe to saved-recipe categories.
+func AssignRecipeToCategories(ctx context.Context, c GraphQLDoer, recipeID int, categoryIDs []int) error {
+	var resp struct {
+		Result *struct {
+			Status string `json:"status"`
+		} `json:"recipeCollectionAssignRecipeToCategories"`
+	}
+	vars := map[string]any{"recipeId": recipeID, "categoryIds": categoryIDs}
+	if err := c.DoGraphQL(ctx, assignRecipeMutation, vars, &resp); err != nil {
+		return fmt.Errorf("assign recipe: %w", err)
+	}
+	if resp.Result == nil || resp.Result.Status != "SUCCESS" {
+		return ErrRecipeRefused
+	}
+	return nil
 }

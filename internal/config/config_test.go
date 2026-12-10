@@ -254,3 +254,24 @@ func TestAccountMode(t *testing.T) {
 		}
 	}
 }
+
+func TestStandingShare(t *testing.T) {
+	cfg, err := Load(env(base()), false)
+	if err != nil || cfg.StandingShare != DefaultStandingShare {
+		t.Fatalf("default: cfg=%+v err=%v", cfg, err)
+	}
+	for in, want := range map[string]float64{"1/4": 0.25, "0.2": 0.2, "0": 0, "1": 1} {
+		m := base()
+		m["AH_MCP_STANDING_SHARE"] = in
+		if cfg, err := Load(env(m), false); err != nil || cfg.StandingShare != want {
+			t.Errorf("%q: cfg=%v err=%v", in, cfg, err)
+		}
+	}
+	for _, in := range []string{"1/0", "1.5", "-1/6", "zesde"} {
+		m := base()
+		m["AH_MCP_STANDING_SHARE"] = in
+		if _, err := Load(env(m), false); err == nil || !strings.Contains(err.Error(), "AH_MCP_STANDING_SHARE") {
+			t.Errorf("%q accepted or unclear: %v", in, err)
+		}
+	}
+}

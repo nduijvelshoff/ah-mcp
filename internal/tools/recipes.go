@@ -15,7 +15,7 @@ import (
 	"github.com/fedorov-xyz/ah-mcp/internal/ah"
 )
 
-const recipeNote = "Recipes are read only here. Own recipes (\"Eigen recept\", kind own) and Allerhande recipes (kind allerhande) have separate ids: " +
+const recipeNote = "Allerhande recipes are read only; own recipes are written with ah_save_own_recipe. Own recipes (\"Eigen recept\", kind own) and Allerhande recipes (kind allerhande) have separate ids: " +
 	"always pass the kind with the id. To shop a recipe, call ah_recipe_products and add the chosen products with ah_add_to_shopping_list " +
 	"(items with product_id and quantity), not as notes."
 

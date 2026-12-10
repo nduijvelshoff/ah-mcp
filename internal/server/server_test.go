@@ -252,8 +252,8 @@ func TestEndToEndOAuthAndMCP(t *testing.T) {
 	}
 	_, lst := c.send("tools/list", map[string]any{}, false)
 	toolsList := lst["result"].(map[string]any)["tools"].([]any)
-	if len(toolsList) != 33 {
-		t.Fatalf("tools/list returned %d tools, want 33", len(toolsList))
+	if len(toolsList) != 41 {
+		t.Fatalf("tools/list returned %d tools, want 41", len(toolsList))
 	}
 
 	// Refresh: AH rotates its refresh token; we issue a new pair.

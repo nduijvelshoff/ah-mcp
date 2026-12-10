@@ -4,6 +4,13 @@
 package fakeah
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image"
+	"image/jpeg"
+	"io"
+	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
@@ -16,26 +23,44 @@ const (
 	AllerhandeRecipeID = 9001
 )
 
-func savedRecipes(ownType string) []any {
+func (f *Fake) savedRecipes() []any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	ownType := f.OwnRecipeType
 	if ownType == "" {
-		ownType = "MEMBER_RECIPE"
+		ownType = "O" // as AH did on 2026-12-10; "A" is Allerhande
 	}
-	return []any{
+	cats := []any{
 		map[string]any{"id": 1, "name": "Favorieten", "isDefault": true,
 			"list": []any{
 				map[string]any{"id": OwnRecipeID, "type": ownType},
-				map[string]any{"id": AllerhandeRecipeID, "type": "RECIPE"},
+				map[string]any{"id": AllerhandeRecipeID, "type": "A"},
 			},
+			// AH summarises own recipes here too, as if they were Allerhande.
 			"recipes": []any{map[string]any{"id": AllerhandeRecipeID, "title": "Stamppot boerenkool",
-				"time": map[string]any{"cook": 30, "oven": 0, "wait": 0}, "serving": map[string]any{"number": 4}}},
+				"time": map[string]any{"cook": 30, "oven": 0, "wait": 0}, "serving": map[string]any{"number": 4}},
+				map[string]any{"id": OwnRecipeID, "title": "Rode kool-ovenschotel",
+					"time": map[string]any{"cook": 15, "oven": 0, "wait": 0}, "serving": map[string]any{"number": 4}}},
 		},
 		map[string]any{"id": 2, "name": "Toetjes", "isDefault": false, "list": []any{}, "recipes": []any{}},
 	}
+	// Like AH: a saved own recipe lands in the default category as "O";
+	// one assigned through the API is listed there as "A".
+	def := cats[0].(map[string]any)
+	for id := range f.savedOwn {
+		def["list"] = append(def["list"].([]any), map[string]any{"id": id, "type": "O"})
+	}
+	for _, c := range cats {
+		cm := c.(map[string]any)
+		cm["list"] = append(cm["list"].([]any), f.assigned[idOf(cm["id"])]...)
+	}
+	return cats
 }
 
 var titleAlias = regexp.MustCompile(`(m\d+): recipeMemberRecipe\(id: (\d+)\)`)
 
-func memberRecipeTitles(q string, failures bool) map[string]any {
+func (f *Fake) memberRecipeTitles(q string) map[string]any {
+	failures := f.RecipeFailures
 	data := map[string]any{}
 	var errs []any
 	for _, m := range titleAlias.FindAllStringSubmatch(q, -1) {
@@ -43,6 +68,10 @@ func memberRecipeTitles(q string, failures bool) map[string]any {
 		if id == OwnRecipeID {
 			data[m[1]] = map[string]any{"id": id, "title": "Rode kool-ovenschotel",
 				"servings": map[string]any{"number": 4}, "time": map[string]any{"cook": 15, "oven": 25, "wait": 0}}
+			continue
+		}
+		if r := f.ownSaved(id); r != nil {
+			data[m[1]] = map[string]any{"id": id, "title": r["title"], "servings": map[string]any{"number": r["servingsNumber"]}}
 			continue
 		}
 		data[m[1]] = nil
@@ -83,7 +112,21 @@ func idOf(v any) int {
 	return 0
 }
 
-func memberRecipe(id any, small bool) any {
+func (f *Fake) memberRecipe(id any, small bool) any {
+	if r := f.ownSaved(idOf(id)); r != nil {
+		ings := []any{}
+		for _, i := range r["ingredients"].([]any) {
+			ings = append(ings, map[string]any{"text": i})
+		}
+		out := map[string]any{"id": idOf(id), "title": r["title"], "ingredients": ings, "servings": map[string]any{"number": r["servingsNumber"]}}
+		if !small {
+			out["description"] = r["description"]
+			out["preparation"] = map[string]any{"steps": r["preparationSteps"], "summary": nil}
+			out["time"] = map[string]any{"cook": r["cookTime"], "oven": 0, "wait": 0}
+			out["author"] = map[string]any{"origin": map[string]any{"type": "MEMBER_CREATED"}}
+		}
+		return out
+	}
 	if idOf(id) != OwnRecipeID {
 		return nil
 	}
@@ -158,6 +201,173 @@ func recipeProducts(q string, vars map[string]any) map[string]any {
 		}
 	} else if id == AllerhandeRecipeID {
 		list = []any{suggestion(0, "1 kg boerenkool", false, 200010, "AH Boerenkool", 2, false)}
+	} else if planned := plannerRecipeProducts(id); planned != nil {
+		list = planned
 	}
 	return map[string]any{"data": map[string]any{field: list}}
+}
+
+// SavedOwnRecipeID is the first id the fake gives a saved own recipe.
+const SavedOwnRecipeID = 10500000
+
+func (f *Fake) ownSaved(id int) map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.savedOwn[id]
+}
+
+// OwnRecipe returns an own recipe saved through the API, as it was sent.
+func (f *Fake) OwnRecipe(id int) map[string]any { return f.ownSaved(id) }
+
+// saveOwnRecipe mimics recipeSaveMemberRecipe: a new id, or the given id
+// replaced; FAILED carries the member id like AH.
+func (f *Fake) saveOwnRecipe(vars map[string]any) map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r, _ := vars["recipe"].(map[string]any)
+	fail := map[string]any{"data": map[string]any{"recipeSaveMemberRecipe": map[string]any{
+		"status": "FAILED", "errorMessage": "save failed for memberId: 12345678", "result": nil}}}
+	if f.RecipeSaveRefuses || r == nil || r["title"] == nil || r["description"] == nil {
+		return fail
+	}
+	if f.savedOwn == nil {
+		f.savedOwn = map[int]map[string]any{}
+	}
+	id := idOf(r["id"])
+	if id == 0 {
+		id = SavedOwnRecipeID + len(f.savedOwn)
+	} else if f.savedOwn[id] == nil {
+		return fail
+	}
+	if r["ingredients"] == nil {
+		r["ingredients"] = []any{}
+	}
+	f.savedOwn[id] = r
+	return map[string]any{"data": map[string]any{"recipeSaveMemberRecipe": map[string]any{
+		"status": "SUCCESS", "errorMessage": nil, "result": map[string]any{"id": id}}}}
+}
+
+// assignRecipe mimics recipeCollectionAssignRecipeToCategories: the recipe
+// is listed in each category as "A", whatever its kind.
+func (f *Fake) assignRecipe(vars map[string]any) map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.assigned == nil {
+		f.assigned = map[int][]any{}
+	}
+	ids, _ := vars["categoryIds"].([]any)
+	for _, c := range ids {
+		f.assigned[idOf(c)] = append(f.assigned[idOf(c)], map[string]any{"id": idOf(vars["recipeId"]), "type": "A"})
+	}
+	return map[string]any{"data": map[string]any{"recipeCollectionAssignRecipeToCategories": map[string]any{"status": "SUCCESS"}}}
+}
+
+// RecipePhoto is a photo uploaded to the fake: its size as decoded.
+type RecipePhoto struct{ Width, Height int }
+
+// SetRecipePhoto gives a recipe an image, as if one was added in the app.
+func (f *Fake) SetRecipePhoto(id int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.addImageLocked(id, 1200)
+}
+
+// RecipePhotos returns the photos uploaded through the API for a recipe.
+func (f *Fake) RecipePhotos(id int) []RecipePhoto {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]RecipePhoto(nil), f.uploads[id]...)
+}
+
+func (f *Fake) addImageLocked(id, width int) {
+	if f.images == nil {
+		f.images = map[int][]any{}
+	}
+	n := len(f.images[id]) + 1
+	f.images[id] = append(f.images[id], map[string]any{"url": fmt.Sprintf("https://static.ah.nl/fake/member-recipe/%d/%d.jpg", id, n), "width": width})
+}
+
+func (f *Fake) isOwnRecipe(id int) bool {
+	return id == OwnRecipeID || f.ownSaved(id) != nil
+}
+
+// memberRecipeImages answers recipeMemberRecipe(id) { id images { url width } }.
+func (f *Fake) memberRecipeImages(id int) map[string]any {
+	if !f.isOwnRecipe(id) {
+		return f.recipeAnswer("recipeMemberRecipe", nil)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	images := append([]any{}, f.images[id]...)
+	return map[string]any{"data": map[string]any{"recipeMemberRecipe": map[string]any{"id": id, "images": images}}}
+}
+
+var uploadPath = regexp.MustCompile(`^/v1/member-recipe/(\d+)/media/upload$`)
+
+// serveRecipeUpload mimics POST /v1/member-recipe/{id}/media/upload: one
+// multipart part "mediaFile" (a JPEG), the member id in the query, an empty
+// 200 answer, and a problem JSON without the part.
+func (f *Fake) serveRecipeUpload(w http.ResponseWriter, r *http.Request) {
+	f.op("recipe_upload")
+	m := uploadPath.FindStringSubmatch(r.URL.Path)
+	id, _ := strconv.Atoi(m[1])
+	problem := func(status int, detail string) {
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(map[string]any{"type": "about:blank", "title": http.StatusText(status), "status": status, "detail": detail})
+	}
+	if r.URL.Query().Get("memberId") != MemberID {
+		problem(http.StatusForbidden, "member mismatch")
+		return
+	}
+	if !strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") || r.Header.Get("x-client-name") != "appie-ios" {
+		problem(http.StatusUnsupportedMediaType, "Content-Type not supported")
+		return
+	}
+	mr, err := r.MultipartReader()
+	if err != nil {
+		problem(http.StatusBadRequest, "bad multipart")
+		return
+	}
+	var img image.Image
+	parts := 0
+	for {
+		part, err := mr.NextPart()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			problem(http.StatusBadRequest, "bad multipart")
+			return
+		}
+		parts++
+		if part.FormName() != "mediaFile" {
+			continue
+		}
+		if part.FileName() != "mediaFile.jpg" || part.Header.Get("Content-Type") != "image/jpeg" {
+			problem(http.StatusBadRequest, "bad part")
+			return
+		}
+		if img, err = jpeg.Decode(io.LimitReader(part, 20<<20)); err != nil {
+			problem(http.StatusBadRequest, "not a JPEG")
+			return
+		}
+	}
+	if img == nil || parts != 1 {
+		problem(http.StatusBadRequest, "Required part 'mediaFile' is not present.")
+		return
+	}
+	if !f.isOwnRecipe(id) {
+		problem(http.StatusNotFound, "recipe not found")
+		return
+	}
+	f.mu.Lock()
+	if f.uploads == nil {
+		f.uploads = map[int][]RecipePhoto{}
+	}
+	b := img.Bounds()
+	f.uploads[id] = append(f.uploads[id], RecipePhoto{Width: b.Dx(), Height: b.Dy()})
+	f.addImageLocked(id, b.Dx())
+	f.mu.Unlock()
+	w.WriteHeader(http.StatusOK)
 }

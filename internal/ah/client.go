@@ -119,11 +119,15 @@ func (t *LimitTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 // /oauth/token endpoint, where the rotated AH refresh token can be returned
 // to the client.
 func (f *Factory) Client(s session.Session) *appie.Client {
+	return f.client(s, f.HTTP)
+}
+
+func (f *Factory) client(s session.Session, hc *http.Client) *appie.Client {
 	opts := []appie.Option{appie.WithSite("nl")}
 	if f.APIBase != "" {
 		opts = append(opts, appie.WithBaseURL(f.APIBase))
 	}
-	opts = append(opts, appie.WithHTTPClient(f.HTTP), appie.WithTokens(s.AHAccessToken, ""))
+	opts = append(opts, appie.WithHTTPClient(hc), appie.WithTokens(s.AHAccessToken, ""))
 	return appie.New(opts...)
 }
 

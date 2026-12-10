@@ -20,6 +20,8 @@ below. Every adapted file keeps the upstream copyright line and an
 | [wmeints/happie](https://github.com/wmeints/happie) | none | `83e33bd74984680f8e788f28e4df4607b60f8044` | 2026-08-29 | Idea only (merge receipts with delivered orders). No code copied. |
 | [ivo-toby/appie-mcp](https://github.com/ivo-toby/appie-mcp) | none | `a16810a1f8786b302355086efed4ab4aa11b4807` | 2026-07-30 | Idea only (remote-callback UX notes). No code copied. |
 | [helmerzNL/MealieShopper](https://github.com/helmerzNL/MealieShopper) | MIT | `e891199566ac0a42ec45a0696c82d12de7e0482b` | 2026-11-29 | Reference only (recipe query shapes: `recipeSearch(query: {searchText, size, start})`, `preparation.steps` as texts, `recipeCollectionCategories`). No code copied. |
+| [helmerzNL/MealieShopper](https://github.com/helmerzNL/MealieShopper) | MIT | `99e7c5398c19a624f207cf1904f1b47c1517ac59` | 2026-12-09 | Reference only (`docs/onderzoek-ah-weekplanner.md`: the planner query runs on real accounts, AH refuses planning). No code copied. |
+| [olekpuchka/albert-heijn-mcp](https://github.com/olekpuchka/albert-heijn-mcp) | Apache-2.0 | `f6f0486290eedf27546bd46271e7ac42bbfa72de` | 2026-12-09 | Reference only (query shapes: `recipeWeekPlannerOverview` with its four item types, `favoriteListV2` with `updatedAt`). No code copied. |
 
 All Go forks use `mark3labs/mcp-go` v0.45; ah-mcp uses v1.1.1, so tool and
 transport code was rewritten rather than copied.
@@ -37,6 +39,7 @@ transport code was rewritten rather than copied.
 | `internal/ah/basket.go` | MaxTomahawk/ah-mcp `tools/ahgraphql.go`, `tools/basket_current.go` @ `a770dfb` | Basket types, fields, add/update mutations, notes `PATCH`, active-order heuristic, `product:`/`note:` refs. |
 | `internal/ah/orders.go` | MaxTomahawk/ah-mcp `tools/orders.go` @ `a770dfb`; bramboe/ah-mcp `tools/savings.go` @ `46b85bc` | Closed fulfillments query, frequent-items counting, online-order discounts. |
 | `internal/ah/bonus.go` | bramboe/ah-mcp `tools/bonus.go`, `tools/bonusmatch.go` @ `46b85bc` | Bonus-page types, `computeTiers`, `bestTierPrice`, `applyPricing`, `selectPeriods`, section collection, period-aware group query. |
+| `internal/ah/favorites.go` | appie-go `shoppinglist.go` @ `65f41ab` | `favoriteListV2` items query, `favoriteListProductsAddV2` / `favoriteListProductsDeleteV2` mutations, list ids in upper case (own operation names, own types). |
 | `internal/ah/match.go` | bramboe/ah-mcp `tools/dupes.go`, `tools/bonusmatch.go` @ `46b85bc` | `findDuplicatePairs`, stopwords, title tokens. |
 | `internal/ah/history.go` | bramboe/ah-mcp `tools/savings.go` @ `46b85bc` | Discount categories, receipt savings aggregation. |
 | `internal/tools/cart.go`, `internal/tools/list.go` | MaxTomahawk/ah-mcp `tools/basket_current.go`, `tools/orders_current.go` @ `a770dfb` | Behaviour of the cart/list tools (mode reporting, verified removal) — reimplemented for mcp-go v1, no code copied verbatim. |
