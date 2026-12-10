@@ -12,7 +12,7 @@ import (
 // recipes read only, or a client refuses to save one.
 func TestDefaultInstructionsOwnRecipes(t *testing.T) {
 	for _, want := range []string{"ah_save_own_recipe", "\"Eigen recepten\"", "only after the user agrees",
-		"confirm=\"yes\"", "AH app", "ah_plan_meal with recipe_kind own", "Allerhande recipes are read only"} {
+		"confirm=\"yes\"", "AH app", "never the book's sentences", "offer both", "ah_plan_meal with recipe_kind own", "Allerhande recipes are read only"} {
 		if !strings.Contains(defaultInstructions, want) {
 			t.Errorf("instructions lack %q", want)
 		}
