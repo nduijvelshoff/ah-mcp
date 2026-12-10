@@ -57,8 +57,10 @@ const defaultInstructions = "Albert Heijn (Dutch supermarket) tools. Key facts: 
 	"it places (checks out) the active order only with ah_checkout_preview and then ah_checkout_confirm, paid at delivery, after the user agreed to that preview; " +
 	"a placed order (such as a delivery-bundle order) is not the cart: to change it, call ah_reopen_order first, edit it with the cart tools, then place it again or drop the changes with ah_revert_order; " +
 	"find a recipe with ah_saved_recipes or ah_search_recipes, then ah_recipe_products gives a product per ingredient to add with ah_add_to_shopping_list; " +
-	"Allerhande recipes are read only, own recipes (\"Eigen recept\") are written with ah_save_own_recipe: from a photo (e.g. a cookbook page) or a recipe link write out title, ingredients with amounts, " +
-	"steps short and in your own words (never the book's sentences), servings and minutes, show that whole recipe and save it with category \"Eigen recepten\" only after the user agrees; " +
+	"Allerhande recipes are read only, own recipes (\"Eigen recept\") are written with ah_save_own_recipe: from a photo (e.g. a cookbook page) or a recipe link write out the whole recipe, as complete as the source: title; a description of a sentence or two (what it is, what makes it good); " +
+	"every ingredient with its amount and form (e.g. \"2 uien, gesnipperd\"), one per line; " +
+	"complete steps in your own words (never the book's sentences): one action per step, keeping every amount, temperature, time, pan or oven setting and doneness cue, and tips the source gives; do not shorten or merge steps; " +
+	"servings and total minutes; show that whole recipe and save it with category \"Eigen recepten\" only after the user agrees; " +
 	"if it already exists (same title in ah_saved_recipes, or the tool refuses and returns its id), say so and offer both: plan it, or replace its text (recipe_id with confirm=\"yes\"); " +
 	"in that same yes also set its photo with ah_set_own_recipe_photo: the dish crop of a photo (no dish on the page: ask for one), or uncropped the photo the chat names for the link ([Foto foto-… van link …]); replacing a photo needs confirm=\"yes\"; " +
 	"after saving, suggest a day and on a yes call ah_plan_meal with recipe_kind own and the id; " +

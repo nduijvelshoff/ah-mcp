@@ -74,9 +74,9 @@ func (d *Deps) saveOwnRecipeTool() server.ServerTool {
 			"that own recipe's text and requires confirm=\"yes\" (without it: confirm_required with a preview). Show the user the recipe before "+
 			"saving it. "+ownRecipeNote),
 		mcp.WithString("title", mcp.Required(), mcp.Description(fmt.Sprintf("Recipe title, at most %d characters.", maxRecipeTitle))),
-		mcp.WithArray("ingredients", mcp.Required(), mcp.Description("Ingredient lines with amounts, e.g. \"4 eieren\"."),
+		mcp.WithArray("ingredients", mcp.Required(), mcp.Description("Every ingredient, one per line, with its amount and form, e.g. \"2 uien, gesnipperd\"."),
 			mcp.MinItems(1), mcp.MaxItems(maxRecipeLines), mcp.WithStringItems()),
-		mcp.WithArray("steps", mcp.Required(), mcp.Description("Preparation steps, in order."),
+		mcp.WithArray("steps", mcp.Required(), mcp.Description("Complete preparation steps, in order: every action with its amounts, temperatures and times, one action per step."),
 			mcp.MinItems(1), mcp.MaxItems(maxRecipeLines), mcp.WithStringItems()),
 		mcp.WithInteger("servings", mcp.Description("Number of servings."), mcp.Min(1), mcp.Max(50)),
 		mcp.WithInteger("minutes", mcp.Description("Cooking time in minutes."), mcp.Min(1), mcp.Max(1440)),
