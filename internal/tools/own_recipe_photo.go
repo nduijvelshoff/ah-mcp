@@ -152,6 +152,19 @@ func (d *Deps) setOwnRecipePhotoTool() server.ServerTool {
 		default:
 			v["images"], v["image_count"] = after, len(after)
 		}
+		if d.Logger != nil {
+			// One line per upload: recipe id, outcome and image counts only.
+			outcome := "listed"
+			switch {
+			case err != nil:
+				outcome = "read_back_failed"
+			case !changed:
+				outcome = "pending"
+			}
+			d.Logger.Info("recipe photo uploaded", "recipe_id", recipe.ID, "outcome", outcome,
+				"images_before", len(images), "images_after", len(after), "cropped", box != nil,
+				"width", size.X, "height", size.Y)
+		}
 		return ok(fmt.Sprintf("Set the photo of own recipe %d.", recipe.ID), v), nil
 	}}
 }
