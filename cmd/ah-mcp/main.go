@@ -125,6 +125,7 @@ func run(args []string, getenv config.Getenv, stdout, stderr io.Writer) int {
 		AllowlistEnabled: cfg.AllowlistEnabled(),
 		Started:          time.Now(),
 		Logger:           logger,
+		StandingShare:    &cfg.StandingShare,
 	}
 	if cfg.AccountMode() {
 		deps.AccountMode = true

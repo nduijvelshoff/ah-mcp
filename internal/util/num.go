@@ -6,6 +6,8 @@ package util
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -53,4 +55,55 @@ func ToFloat(v any) float64 {
 		return f
 	}
 	return 0
+}
+
+// FormatFraction writes a share between 0 and 1 for people: "0", "1",
+// "1/6", "2/3" for a simple fraction (denominator up to 12, within 0.0005),
+// otherwise a percentage such as "17,5%". Values outside 0..1 are clamped.
+func FormatFraction(f float64) string {
+	if math.IsNaN(f) || f <= 0 {
+		return "0"
+	}
+	if f >= 1 {
+		return "1"
+	}
+	for d := 2; d <= 12; d++ {
+		n := math.Round(f * float64(d))
+		if n >= 1 && n < float64(d) && math.Abs(f-n/float64(d)) < 0.0005 {
+			return strconv.Itoa(int(n)) + "/" + strconv.Itoa(d)
+		}
+	}
+	return strings.ReplaceAll(strconv.FormatFloat(Round1(f*100), 'f', -1, 64), ".", ",") + "%"
+}
+
+// ParseShare reads a share between 0 and 1 written as a fraction ("1/6",
+// "2/3") or a decimal ("0.2", "0,2"). It refuses anything else, values
+// outside 0..1, a zero denominator, NaN and infinities.
+func ParseShare(s string) (float64, error) {
+	v := strings.TrimSpace(s)
+	if v == "" {
+		return 0, errors.New("empty share")
+	}
+	num := func(t string) (float64, bool) {
+		f, err := strconv.ParseFloat(strings.ReplaceAll(strings.TrimSpace(t), ",", "."), 64)
+		return f, err == nil && !math.IsNaN(f) && !math.IsInf(f, 0)
+	}
+	var f float64
+	if n, d, isFrac := strings.Cut(v, "/"); isFrac {
+		a, okA := num(n)
+		b, okB := num(d)
+		if !okA || !okB || b == 0 {
+			return 0, fmt.Errorf("invalid fraction %q", s)
+		}
+		f = a / b
+	} else {
+		var ok bool
+		if f, ok = num(v); !ok {
+			return 0, fmt.Errorf("invalid share %q: use a fraction such as 1/6 or a decimal such as 0.2", s)
+		}
+	}
+	if f < 0 || f > 1 {
+		return 0, fmt.Errorf("share %q must be between 0 and 1", s)
+	}
+	return f, nil
 }

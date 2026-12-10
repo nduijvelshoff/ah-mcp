@@ -118,20 +118,37 @@ func TestPlanGroceriesFromPlanner(t *testing.T) {
 		t.Fatalf("optional/notes = %v / %v", v["skipped_optional"], v["planner_notes"])
 	}
 
-	// With the basics list: 3 × 2 l milk covers the recipes, and the
-	// yoghurt on the list covers the cheesecake.
+	// With the basics list: recipes take at most 1/6 of the standing
+	// products. The 500 ml milk fits in 1/6 of 3 × 2 l; the cheesecake's
+	// 500 g yoghurt is more than 1/6 of the 1 kg on the list: one kilo extra.
 	b := h.ok("ah_plan_groceries", map[string]any{"favorite_lists": []any{"Basis producten"}})
 	got = addItemsOf(b)
-	want = map[int]int{fakeah.Milk2L: 3, fakeah.Yoghurt: 1, fakeah.Baguette: 1, 200001: 2}
-	covered := fmt.Sprint(b["covered"])
-	if fmt.Sprint(got) != fmt.Sprint(want) || !strings.Contains(covered, "500 ml for recipes") || !strings.Contains(covered, "covered by 6 l") {
+	want = map[int]int{fakeah.Milk2L: 3, fakeah.Yoghurt: 2, fakeah.Baguette: 1, 200001: 2}
+	merged := fmt.Sprint(b["merged"])
+	if fmt.Sprint(got) != fmt.Sprint(want) || !strings.Contains(merged, "500 ml for 2 recipes") || !strings.Contains(merged, "within the 1/6 share (1 l)") ||
+		!strings.Contains(merged, "1 × 1 kg AH Griekse yoghurt extra") || !strings.Contains(merged, "extra_packs:1") {
 		t.Fatalf("with basics = %v, want %v\n%v", got, want, b)
+	}
+	// Share 1: the standing products cover the recipes fully (the old way).
+	all := addItemsOf(h.ok("ah_plan_groceries", map[string]any{"favorite_lists": []any{"Basis producten"}, "standing_share_for_recipes": 1}))
+	if all[fakeah.Yoghurt] != 1 || all[fakeah.Milk1L] != 0 {
+		t.Fatalf("share 1 = %v", all)
 	}
 	// Not covering: the recipes' litre comes on top.
 	nc := addItemsOf(h.ok("ah_plan_groceries", map[string]any{"favorite_lists": []any{"basis"}, "standing_covers_recipes": false}))
 	if nc[fakeah.Milk1L] != 1 || nc[fakeah.Milk2L] != 3 {
 		t.Fatalf("not covering = %v", nc)
 	}
+	if z := addItemsOf(h.ok("ah_plan_groceries", map[string]any{"favorite_lists": []any{"basis"}, "standing_share_for_recipes": 0})); fmt.Sprint(z) != fmt.Sprint(nc) {
+		t.Fatalf("share 0 = %v, want %v", z, nc)
+	}
+	for _, bad := range []map[string]any{
+		{"standing_share_for_recipes": 1.5}, {"standing_share_for_recipes": -0.1}, {"standing_share_for_recipes": "1/6"},
+		{"standing_share_for_recipes": 0.5, "standing_covers_recipes": false},
+	} {
+		h.fails("ah_plan_groceries", bad, codeInvalid)
+	}
+	h.ok("ah_plan_groceries", map[string]any{"standing_share_for_recipes": 0, "standing_covers_recipes": false})
 
 	// Add them, plan again: nothing more to add.
 	var items []any
@@ -257,5 +274,27 @@ func TestUnplanMeal(t *testing.T) {
 	h.ok("ah_unplan_meal", map[string]any{"date": one, "item_id": own, "confirm": "yes"})
 	if len(h.fake.PlannerDay(1)) != 0 {
 		t.Fatalf("day = %v", h.fake.PlannerDay(1))
+	}
+}
+
+// The default share comes from AH_MCP_STANDING_SHARE (Deps.StandingShare)
+// and the tool description states it.
+func TestPlanGroceriesConfiguredShare(t *testing.T) {
+	h := newHarness(t)
+	if desc := h.tool("ah_plan_groceries").Description; !strings.Contains(desc, "now 1/6 by default") || !strings.Contains(desc, "that is 1 l") {
+		t.Fatalf("default description = %s", desc)
+	}
+	quarter := 0.25
+	h.d.StandingShare = &quarter
+	tool := h.tool("ah_plan_groceries")
+	if !strings.Contains(tool.Description, "now 1/4 by default") || !strings.Contains(tool.Description, "that is 1,5 l") ||
+		!strings.Contains(fmt.Sprint(tool.InputSchema.Properties["standing_share_for_recipes"]), "default 0.25 = 1/4") {
+		t.Fatalf("description = %s\n%v", tool.Description, tool.InputSchema.Properties["standing_share_for_recipes"])
+	}
+	// With 1/4 of 1 kg (250 g) the cheesecake's 500 g still needs a kilo extra;
+	// the merged entry reports the share used.
+	v := h.ok("ah_plan_groceries", map[string]any{"favorite_lists": []any{"Basis producten"}})
+	if merged := fmt.Sprint(v["merged"]); !strings.Contains(merged, "share:0.25") || !strings.Contains(merged, "the 1/4 share (250 g)") {
+		t.Fatalf("merged = %v", merged)
 	}
 }

@@ -34,6 +34,17 @@ type Deps struct {
 	NoSession string
 	// AccountMode: one AH account behind a static bearer (AH_MCP_ACCOUNT_FILE).
 	AccountMode bool
+	// StandingShare is ah_plan_groceries' default share of the standing
+	// products that recipes may take (AH_MCP_STANDING_SHARE); nil means
+	// ah.DefaultStandingShare.
+	StandingShare *float64
+}
+
+func (d *Deps) standingShare() float64 {
+	if d.StandingShare != nil {
+		return *d.StandingShare
+	}
+	return ah.DefaultStandingShare
 }
 
 // SourceURL is where the source of this build is published (AGPL-3.0 §13).

@@ -26,6 +26,9 @@ const (
 	DefaultBind       = "127.0.0.1"
 	DefaultSessionTTL = 720 * time.Hour
 	DefaultSite       = "nl"
+	// DefaultStandingShare is the share of the standing products of an
+	// article that planned recipes may take in ah_plan_groceries.
+	DefaultStandingShare = 1.0 / 6
 )
 
 // Config is the validated runtime configuration.
@@ -58,6 +61,9 @@ type Config struct {
 	TrustedProxies  []netip.Prefix
 	LogLevel        slog.Level
 	Site            string
+	// StandingShare (AH_MCP_STANDING_SHARE, 0..1) is ah_plan_groceries'
+	// default for standing_share_for_recipes.
+	StandingShare float64
 }
 
 // Getenv looks up an environment variable; os.Getenv satisfies it.
@@ -72,6 +78,8 @@ func Load(getenv Getenv, remote bool) (*Config, error) {
 		Port:       DefaultPort,
 		Site:       DefaultSite,
 		LogLevel:   slog.LevelInfo,
+
+		StandingShare: DefaultStandingShare,
 	}
 
 	cfg.AccountFile = strings.TrimSpace(getenv("AH_MCP_ACCOUNT_FILE"))
@@ -186,6 +194,14 @@ func Load(getenv Getenv, remote bool) (*Config, error) {
 
 	if v := strings.ToLower(strings.TrimSpace(getenv("AH_SITE"))); v != "" && v != DefaultSite {
 		errs = append(errs, fmt.Errorf("AH_SITE: only %q is supported, got %q", DefaultSite, v))
+	}
+
+	if v := strings.TrimSpace(getenv("AH_MCP_STANDING_SHARE")); v != "" {
+		f, err := util.ParseShare(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("AH_MCP_STANDING_SHARE: %w (e.g. 1/6 or 0.2)", err))
+		}
+		cfg.StandingShare = f
 	}
 
 	if len(errs) > 0 {

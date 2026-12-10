@@ -23,6 +23,10 @@
 		<string>/Users/USER/Library/Application Support/ah-mcp/token</string>
 		<key>AH_MCP_PORT</key>
 		<string>8791</string>
+		<!-- Share of the standing products recipes may take (default 1/6):
+		<key>AH_MCP_STANDING_SHARE</key>
+		<string>1/5</string>
+		-->
 	</dict>
 	<key>RunAtLoad</key>
 	<true/>

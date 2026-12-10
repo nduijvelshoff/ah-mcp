@@ -62,6 +62,7 @@ const defaultInstructions = "Albert Heijn (Dutch supermarket) tools. Key facts: 
 	"if it already exists (same title in ah_saved_recipes, or the tool refuses and returns its id), say so and offer both: plan it, or replace its text (recipe_id with confirm=\"yes\"); " +
 	"after saving one from a photo, in the same yes, add the dish crop with ah_set_own_recipe_photo (no picture of the dish on the page: ask for one; replacing an existing photo needs confirm=\"yes\"); " +
 	"after saving, suggest a day and on a yes call ah_plan_meal with recipe_kind own and the id; " +
+	"with ah_plan_groceries always say per merged product briefly what the recipes take from the standing (favourite-list) products and whether extra was added; " +
 	"destructive tools need confirm=\"yes\" after showing the user a preview; personal Bonus Box offers are read-only. Prices are in EUR."
 
 // New returns the root handler.

@@ -2,6 +2,7 @@ package util
 
 import (
 	"encoding/json"
+	"math"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -426,6 +427,33 @@ func TestFormatMeasure(t *testing.T) {
 	}{{600, UnitML, "600 ml"}, {1500, UnitML, "1,5 l"}, {6000, UnitML, "6 l"}, {750, UnitGram, "750 g"}, {2000, UnitGram, "2 kg"}, {1, UnitPiece, "1 stuk"}, {3, UnitPiece, "3 stuks"}} {
 		if got := FormatMeasure(c.amount, c.base); got != c.want {
 			t.Errorf("FormatMeasure(%v, %q) = %q, want %q", c.amount, c.base, got, c.want)
+		}
+	}
+}
+
+func TestFormatFraction(t *testing.T) {
+	for _, c := range []struct {
+		in   float64
+		want string
+	}{{0, "0"}, {-1, "0"}, {math.NaN(), "0"}, {1, "1"}, {2, "1"}, {1.0 / 6, "1/6"}, {0.1667, "1/6"}, {0.5, "1/2"}, {0.25, "1/4"},
+		{2.0 / 3, "2/3"}, {0.175, "17,5%"}, {0.01, "1%"}} {
+		if got := FormatFraction(c.in); got != c.want {
+			t.Errorf("FormatFraction(%v) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+func TestParseShare(t *testing.T) {
+	for _, c := range []struct {
+		in   string
+		want float64
+		ok   bool
+	}{{"1/6", 1.0 / 6, true}, {" 1/5 ", 0.2, true}, {"2/3", 2.0 / 3, true}, {"0.2", 0.2, true}, {"0,25", 0.25, true}, {"0", 0, true}, {"1", 1, true},
+		{"1/1", 1, true}, {"", 0, false}, {"abc", 0, false}, {"1/0", 0, false}, {"1/", 0, false}, {"/6", 0, false}, {"7/6", 0, false},
+		{"-0.1", 0, false}, {"1.5", 0, false}, {"NaN", 0, false}, {"Inf", 0, false}, {"1/6/2", 0, false}, {"20%", 0, false}} {
+		got, err := ParseShare(c.in)
+		if (err == nil) != c.ok || (c.ok && math.Abs(got-c.want) > 1e-12) {
+			t.Errorf("ParseShare(%q) = %v, %v; want %v ok=%v", c.in, got, err, c.want, c.ok)
 		}
 	}
 }

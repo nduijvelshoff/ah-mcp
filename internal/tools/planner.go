@@ -7,7 +7,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -379,11 +381,14 @@ func (d *Deps) planGroceriesTool() server.ServerTool {
 		mcp.WithDescription("Work out the groceries for a period from the AH week planner and the user's favourite lists, without adding anything. "+
 			"Ingredients of all planned recipes are added up per article and rounded up to whole packages (3 recipes with 200 ml milk: one "+
 			"1 l pack, not three); products of favourite lists (with their quantity) and products planned in the planner are wanted as they are; "+
-			"what those already give covers the recipes (3 × 2 l milk on \"Basis producten\" covers the 600 ml: no extra pack); what is already on "+
+			"recipes may take a share of those standing products of the same article (now "+util.FormatFraction(d.standingShare())+
+			" by default: with 3 × 2 l milk on \"Basis producten\" that is "+util.FormatMeasure(6000*d.standingShare(), util.UnitML)+
+			"), and what they need beyond it is bought extra in whole packs; what is already on "+
 			"the shopping list or in the active order is subtracted, so calling it twice adds nothing twice. Returns add_items, ready for "+
 			"ah_add_to_shopping_list items, with the reasons per product; unmatched ingredients have no AH product (search them with "+
-			"ah_search_products); covered lists the recipe needs that need nothing extra. Show the plan to the user and let them drop what they "+
-			"still have (e.g. spices) before adding. "+plannerNote),
+			"ah_search_products); merged reports per article what the recipes need, the standing stock, the share they take, the extra packs "+
+			"(0 if none) and a summary sentence. Show the plan to the user, always say per merged product briefly what the recipes take from "+
+			"the standing products and whether extra was added, and let them drop what they still have (e.g. spices) before adding. "+plannerNote),
 		mcp.WithString("from", mcp.Description("First day, YYYY-MM-DD (default today).")),
 		mcp.WithString("to", mcp.Description("Last day, YYYY-MM-DD (default 6 days after from; at most 14 days in all).")),
 		mcp.WithArray("favorite_lists", mcp.Description("Names or ids of favourite lists to buy as well, e.g. [\"Basis producten\"]. Default none."),
@@ -391,8 +396,10 @@ func (d *Deps) planGroceriesTool() server.ServerTool {
 		mcp.WithInteger("servings", mcp.Min(1), mcp.Max(50),
 			mcp.Description("Allerhande recipes: scale to this many servings (default: each recipe's own). Own recipes keep their quantities.")),
 		mcp.WithBoolean("include_optional", mcp.Description("Also buy optional ingredients (default false).")),
-		mcp.WithBoolean("standing_covers_recipes", mcp.Description("Let favourite-list and planned products cover what recipes need of the same "+
-			"article (default true). False buys the recipes' packages on top.")),
+		mcp.WithNumber("standing_share_for_recipes", mcp.Min(0), mcp.Max(1), mcp.Description("Share (0..1) of the favourite-list and planned "+
+			"products of an article that recipes may take (default "+strconv.FormatFloat(math.Round(d.standingShare()*10000)/10000, 'f', -1, 64)+
+			" = "+util.FormatFraction(d.standingShare())+"). 0 buys the recipes' packages on top, 1 lets the standing products cover them fully.")),
+		mcp.WithBoolean("standing_covers_recipes", mcp.Description("False is the same as standing_share_for_recipes 0 (default true).")),
 		readOnlyOutside("Albert Heijn: Plan Groceries"),
 	)
 	return server.ServerTool{Tool: tool, Handler: func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -403,6 +410,7 @@ func (d *Deps) planGroceriesTool() server.ServerTool {
 			Servings        int      `json:"servings"`
 			IncludeOptional bool     `json:"include_optional"`
 			StandingCovers  *bool    `json:"standing_covers_recipes"`
+			StandingShare   *float64 `json:"standing_share_for_recipes"`
 		}
 		if r := bind(req, &a); r != nil {
 			return r, nil
@@ -417,15 +425,28 @@ func (d *Deps) planGroceriesTool() server.ServerTool {
 		if len(a.FavoriteLists) > 10 {
 			return invalid("at most 10 favourite lists"), nil
 		}
+		share := d.standingShare()
+		if a.StandingShare != nil {
+			share = *a.StandingShare
+			if math.IsNaN(share) || share < 0 || share > 1 {
+				return invalid("standing_share_for_recipes must be between 0 and 1"), nil
+			}
+		}
+		if a.StandingCovers != nil && !*a.StandingCovers {
+			if a.StandingShare != nil && share > 0 {
+				return invalid("standing_covers_recipes false contradicts standing_share_for_recipes above 0: give one of them"), nil
+			}
+			share = 0
+		}
 		c, fail := d.begin(ctx)
 		if fail != nil {
 			return fail, nil
 		}
-		return d.planGroceries(c, from, to, a.FavoriteLists, a.Servings, a.IncludeOptional, a.StandingCovers == nil || *a.StandingCovers), nil
+		return d.planGroceries(c, from, to, a.FavoriteLists, a.Servings, a.IncludeOptional, share), nil
 	}}
 }
 
-func (d *Deps) planGroceries(c *call, from, to string, listNames []string, servings int, withOptional, covers bool) *mcp.CallToolResult {
+func (d *Deps) planGroceries(c *call, from, to string, listNames []string, servings int, withOptional bool, share float64) *mcp.CallToolResult {
 	all, incomplete, err := ah.MealPlan(c.ctx, c.c)
 	if err != nil {
 		return d.upstream(c, "get meal plan", err)
@@ -591,7 +612,7 @@ func (d *Deps) planGroceries(c *call, from, to string, listNames []string, servi
 		onList = append(onList, ah.GroceryWant{Product: p, Quantity: it.Quantity})
 	}
 
-	plan := ah.PlanGroceries(standing, needs, onList, ah.GroceryOptions{StandingCovers: covers})
+	plan := ah.PlanGroceries(standing, needs, onList, ah.GroceryOptions{StandingShare: share})
 	addItems := []productQty{}
 	unavailable := []ah.GroceryLine{}
 	for _, l := range plan.Lines {
@@ -608,7 +629,7 @@ func (d *Deps) planGroceries(c *call, from, to string, listNames []string, servi
 		"recipes":             len(recipes),
 		"add_items":           addItems,
 		"lines":               plan.Lines,
-		"covered":             util.NonNil(plan.Covered),
+		"merged":              plan.Merged,
 		"unmatched":           unmatched,
 		"skipped_optional":    optional,
 		"unavailable":         unavailable,
@@ -616,7 +637,7 @@ func (d *Deps) planGroceries(c *call, from, to string, listNames []string, servi
 		"planner_notes":       notes,
 		"favorite_lists_used": len(chosen),
 		"has_active_order":    b.HasActiveOrder(),
-		"next":                "Show add_items with their reasons; after the user agrees (and drops what they still have), pass them to ah_add_to_shopping_list as items, at most 50 per call.",
+		"next":                "Show add_items with their reasons and, per merged product, the summary in short (what the recipes take from the standing products, extra packs or none); after the user agrees (and drops what they still have), pass them to ah_add_to_shopping_list as items, at most 50 per call.",
 	}
 	if incomplete {
 		v["incomplete"] = true

@@ -13,7 +13,7 @@ import (
 func TestDefaultInstructionsOwnRecipes(t *testing.T) {
 	for _, want := range []string{"ah_save_own_recipe", "\"Eigen recepten\"", "only after the user agrees",
 		"confirm=\"yes\"", "AH app", "never the book's sentences", "offer both", "ah_plan_meal with recipe_kind own", "Allerhande recipes are read only",
-		"ah_set_own_recipe_photo", "dish crop"} {
+		"ah_set_own_recipe_photo", "dish crop", "ah_plan_groceries always say per merged product"} {
 		if !strings.Contains(defaultInstructions, want) {
 			t.Errorf("instructions lack %q", want)
 		}

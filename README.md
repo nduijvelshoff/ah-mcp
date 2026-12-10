@@ -284,6 +284,7 @@ Everything is configured through environment variables (see
 | `AH_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error`. |
 | `AH_SITE` | `nl` | Only `nl` is accepted. |
 | `AH_MCP_ACCOUNT_FILE` | empty (OAuth mode) | Turns on [account mode](#account-mode-one-account-behind-a-relay): the file `ah-mcp login` writes. Then `AH_MCP_BASE_URL` and `AH_MCP_SECRET_KEY` are optional and the server listens on loopback only. |
+| `AH_MCP_STANDING_SHARE` | `1/6` | Share of the standing products (favourite lists, planned products) of an article that recipes may take in `ah_plan_groceries`, as a fraction (`1/5`) or decimal (`0.2`), 0..1. The default of the tool's `standing_share_for_recipes`. |
 | `AH_MCP_TOKEN_FILE` | — | Required in account mode: the file holding `/mcp`'s bearer token (≥ 32 characters; `ah-mcp login` creates one). |
 
 CLI: `ah-mcp [--remote] [--version]`, `ah-mcp healthcheck` (GETs
@@ -451,13 +452,24 @@ adding anything:
   bought with the quantity AH keeps per product (the app does not show it; set
   it with `ah_set_favorite_list_items`, e.g. 3 packs of 2 l milk). Products
   planned on a day count once per day.
-- **They cover the recipes.** What standing products of the same article give
-  counts first: 3 × 2 l covers the recipes' 600 ml, so no 1 l pack is added
-  (`covered` says so). `standing_covers_recipes=false` buys the recipes'
-  packages on top.
+- **Recipes take a share of them.** Recipes may take at most a share of the
+  standing products of the same article, 1/6 by default (set
+  `AH_MCP_STANDING_SHARE`, or `standing_share_for_recipes` per call): of
+  3 × 2 l milk they take 1 l, so 600 ml adds nothing but 1,5 l adds one 1 l
+  pack (whole packs of the product the recipes need most). `0` (or
+  `standing_covers_recipes=false`) buys the recipes' packages on top, `1`
+  lets the standing products cover them fully.
+- **Every merge is reported.** `merged` has an entry per article that recipes
+  need and that standing products or the shopping list already hold: the
+  recipes and their need (`need`, `unit`), the standing stock
+  (`standing`, `standing_from`), the `share`, what it allows and what the
+  recipes take (`allowed`, `from_standing`, `from_list`), `extra_packs` (0 if
+  none) of `product_id`, and a `summary` sentence. The assistant tells the
+  user per product what the recipes take and whether extra was added.
 - **Nothing twice.** What is already on the shopping list, or in the active
-  order, is subtracted per product and counts as covering, so planning again
-  after adding adds nothing.
+  order, is subtracted per product; what it holds beyond the standing
+  quantities counts in full for the recipes, so planning again after adding
+  adds nothing.
 
 The result has `add_items` for `ah_add_to_shopping_list`, `lines` with the
 reasons per product, `unmatched` ingredients (no AH product: search them),
@@ -522,7 +534,7 @@ free additions.
 | `ah_clear_shopping_list` | destructive | Removes everything; needs `confirm="yes"` (preview otherwise). |
 | `ah_favorite_lists` | read | The favourite lists (*Zelfgemaakte lijstjes*), or with `list` (name or id) its products with title, unit size and quantity. |
 | `ah_set_favorite_list_items` | destructive | `list`, `items: [{product_id, quantity}]`: adds products or sets their quantity; quantity 0 removes and needs `confirm="yes"` (preview otherwise); re-reads the list (`not_applied`). |
-| `ah_plan_groceries` | read, outside text | Groceries for `from?`/`to?` from the planner and `favorite_lists?`: `add_items` for `ah_add_to_shopping_list`, `lines` with reasons, `covered`, `unmatched`, `skipped_optional`, `unavailable`. Options `servings?`, `include_optional?`, `standing_covers_recipes?` (default true). Adds nothing. |
+| `ah_plan_groceries` | read, outside text | Groceries for `from?`/`to?` from the planner and `favorite_lists?`: `add_items` for `ah_add_to_shopping_list`, `lines` with reasons, `merged` (per article: what recipes take of the standing products, extra packs, summary), `unmatched`, `skipped_optional`, `unavailable`. Options `servings?`, `include_optional?`, `standing_share_for_recipes?` (0..1, default `AH_MCP_STANDING_SHARE`), `standing_covers_recipes?` (false = share 0). Adds nothing. |
 | `ah_get_cart` | read | Items, totals (subtotal, discount, total), `mode`, `has_active_order`, `order_id?`, `delivery_slot?`. |
 | `ah_update_cart_item` | destructive | `product_id`, `quantity` (0 removes), `confirm` (required for a placed order); returns `near_duplicates`. |
 | `ah_clear_cart` | destructive | Needs `confirm="yes"`; in `shopping_list` mode identical to `ah_clear_shopping_list`. |
